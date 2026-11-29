@@ -20,10 +20,6 @@ export default async function handler(req, res) {
   const topicId = req.query.id
 
   if (req.method === 'GET') {
-    // Short edge cache so the app's 5s polling (and multiple tabs/devices
-    // polling the same topic) doesn't hit Supabase on every single request.
-    res.setHeader('Cache-Control', 's-maxage=2, stale-while-revalidate=8')
-
     // Fetch the requested page's rows and the total count in one round trip
     // (Supabase returns both from a single query via { count: 'exact' })
     // instead of a separate head-only count query before the real one.
@@ -59,6 +55,10 @@ export default async function handler(req, res) {
       data = corrected.data
     }
 
+    // Short edge cache so the app's 5s polling (and multiple tabs/devices
+    // polling the same topic) doesn't hit Supabase on every single request.
+    // Set only on success so an error is never what gets cached.
+    res.setHeader('Cache-Control', 's-maxage=2, stale-while-revalidate=8')
     return res.status(200).json({ replies: data.map(toApiReply), page, totalPages, total })
   }
 

@@ -34,6 +34,13 @@ function makeId() {
 
 const app = express()
 app.use(express.json())
+// A malformed JSON body would otherwise get Express's default HTML error
+// page, stack trace included (NODE_ENV is usually unset in the Docker
+// image) — answer in the API's own JSON error format instead.
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid JSON body' })
+  next(err)
+})
 
 app.get('/api/notes', (req, res) => {
   let notes = readJSON(NOTES_FILE).sort((a, b) => b.createdAt - a.createdAt)
@@ -167,8 +174,11 @@ app.post('/api/quiz/verify', (req, res) => {
         allCorrect = false
         break
       }
-      const correct = String(q.correctAnswer || '').trim()
-      const provided = userAns.trim()
+      // NFC so an answer typed as decomposed Vietnamese (base letter +
+      // combining marks, e.g. Unikey's "Unicode tổ hợp") matches the
+      // precomposed stored one it looks identical to. Same as api/quiz/verify.js.
+      const correct = String(q.correctAnswer || '').trim().normalize('NFC')
+      const provided = userAns.trim().normalize('NFC')
 
       if (provided !== correct) {
         allCorrect = false

@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import calendarIcon from './assets/theme/calendar.svg'
+import closeIcon from './assets/theme/close.svg'
+import eyeIcon from './assets/theme/eye.svg'
+import heartIcon from './assets/theme/heart.svg'
+import listIcon from './assets/theme/list.svg'
+import plusIcon from './assets/theme/plus.svg'
 
 const POLL_INTERVAL_MS = 5000
 // Picks up every image dropped into src/assets/photo/ automatically — add or
@@ -151,47 +157,6 @@ function ShuffleIcon({ size = 18 }) {
   )
 }
 
-// Soft rounded list icon, same visual language as ShuffleIcon.
-function ListIcon({ size = 18 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <line x1="4" y1="7" x2="20" y2="7" />
-      <line x1="4" y1="12" x2="16" y2="12" />
-      <line x1="4" y1="17" x2="12" y2="17" />
-    </svg>
-  )
-}
-
-// Open eye — notes are visible, click to hide them.
-function EyeIcon({ size = 18 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  )
-}
-
 // Eye with a slash — notes are hidden, click to show them again.
 function EyeOffIcon({ size = 18 }) {
   return (
@@ -209,32 +174,6 @@ function EyeOffIcon({ size = 18 }) {
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
       <circle cx="12" cy="12" r="3" />
       <line x1="3" y1="21" x2="21" y2="3" />
-    </svg>
-  )
-}
-
-// Same glyph as the .date-picker::-webkit-calendar-picker-indicator SVG
-// (index.css) — drawn as a real icon here so it can be centered with
-// ordinary flexbox instead of depending on how a given browser positions
-// that indicator pseudo-element once the date text next to it is hidden
-// (see the date-picker-icon-only overlay in NoteListView).
-function CalendarIcon({ size = 16 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="5" width="18" height="16" rx="2" />
-      <line x1="3" y1="10" x2="21" y2="10" />
-      <line x1="8" y1="3" x2="8" y2="7" />
-      <line x1="16" y1="3" x2="16" y2="7" />
     </svg>
   )
 }
@@ -538,6 +477,17 @@ function InteractionOverlay({ mode }) {
 // each time the caller advances `index` — driven by a click on the stage,
 // not a timer.
 function BackgroundSlideshow({ index }) {
+  // Decodes the next photo ahead of the click that shows it. The files are
+  // already downloaded (every slide's background loads up front), but the
+  // browser only decodes one when it first appears, and decoding these
+  // large photos mid cross-fade stalled frames for 50–80ms.
+  useEffect(() => {
+    if (BG_IMAGES.length < 2) return
+    const img = new Image()
+    img.src = BG_IMAGES[(index + 1) % BG_IMAGES.length]
+    img.decode?.().catch(() => {})
+  }, [index])
+
   return (
     <div className="bg-slideshow" aria-hidden="true">
       {BG_IMAGES.map((src, i) => (
@@ -609,13 +559,15 @@ function NoteScatterCard({ note, index, total, onClick, leaving, rank }) {
   // the whole card inside a safety-margined box. A card whose center lands
   // near an edge simply hangs off it; .notes-stage clips the overflow
   // (`overflow: hidden`), so only the part still over the photo is shown.
-  const left = `calc(${(rLeft * 100).toFixed(2)}% - var(--card-w) / 2)`
-  const top = `calc(${(rTop * 100).toFixed(2)}% - var(--card-h) / 2)`
+  // Cards are as wide as the author's name, so they're centered with a
+  // translate (in .scatter-card's transform) rather than a known width.
+  const left = `${(rLeft * 100).toFixed(2)}%`
+  const top = `${(rTop * 100).toFixed(2)}%`
 
   return (
     <div
       className={'scatter-card' + (leaving ? ' scatter-card-leaving' : '')}
-      style={{ left, top, transform: `rotate(${rotate}deg)`, opacity, zIndex }}
+      style={{ left, top, '--rotate': `${rotate}deg`, opacity, zIndex }}
       onClick={(e) => {
         e.stopPropagation()
         onClick(note)
@@ -644,28 +596,450 @@ function NoteExpandOverlay({ note, onClose, closing }) {
   )
 }
 
+// Two strings of concert bunting over the top of the header, one character
+// per flag (Figma frames 20/21). The first hangs from the left edge and runs
+// a little past the middle; the second starts at the very top just right of
+// center and hangs down to the right edge, crossing above the first. Ends
+// and sag are fractions of the strip (x of its width, y of its height),
+// traced from the cords in the design's 430×156 artwork; a wider screen
+// just stretches them. `from`/`to` are where the first and last flags hang
+// along x — inset from the screen edges so no flag is cut off, and spaced
+// wider than a flag (BUNTING_FLAG_W_RATIO) so neighbors never overlap.
+const BUNTING_STRINGS = [
+  {
+    labels: ['1', '4', 'C', 'A', 'S', 'P', 'E', 'R'],
+    outer: { x: 0, y: 0.435 },
+    inner: { x: 0.585, y: 0.423 },
+    sag: 0.115,
+    from: 0.076,
+    to: 0.52,
+  },
+  {
+    labels: ['A', '*', '*', '*', '*', '*', '2', '6'],
+    outer: { x: 1, y: 0.753 },
+    inner: { x: 0.4825, y: 0 },
+    sag: 0.119,
+    from: 0.52,
+    to: 0.944,
+  },
+]
+// Flag width as a share of the strip width (22px on the 430px design),
+// capped so flags don't balloon on desktop.
+const BUNTING_FLAG_W_RATIO = 0.052
+const BUNTING_MAX_FLAG_W = 30
+
+// Each string is a quadratic curve between its two ends with the control
+// point midway in x, so x is linear in the curve parameter t and a flag at
+// any x can be placed exactly on the cord and tilted to its slope.
+function buntingLayout(width, height) {
+  const flagWidth = Math.min(BUNTING_MAX_FLAG_W, width * BUNTING_FLAG_W_RATIO)
+  let flagIndex = 0
+  const strings = BUNTING_STRINGS.map(({ labels, outer, inner, sag, from, to }) => {
+    const x0 = outer.x * width
+    const y0 = outer.y * height
+    const x2 = inner.x * width
+    const y2 = inner.y * height
+    // Pulls the curve's midpoint `sag` (of the height) below the straight line.
+    const yc = (y0 + y2) / 2 + 2 * sag * height
+    const step = labels.length > 1 ? ((to - from) * width) / (labels.length - 1) : 0
+    const flags = labels.map((label, i) => {
+      const x = from * width + i * step
+      const t = (x - x0) / (x2 - x0)
+      const y = (1 - t) ** 2 * y0 + 2 * t * (1 - t) * yc + t ** 2 * y2
+      const dydt = 2 * (1 - t) * (yc - y0) + 2 * t * (y2 - yc)
+      const angle = (Math.atan(dydt / (x2 - x0)) * 180) / Math.PI
+      return { label, x, y, angle, index: flagIndex++ }
+    })
+    return { path: `M${x0},${y0} Q${(x0 + x2) / 2},${yc} ${x2},${y2}`, flags }
+  })
+  return { flagWidth, strings }
+}
+
+function Bunting() {
+  const ref = useRef(null)
+  const [size, setSize] = useState(null)
+
+  // Measure before paint, and again whenever the strip resizes.
+  useLayoutEffect(() => {
+    const el = ref.current
+    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const layout = size && size.width > 0 ? buntingLayout(size.width, size.height) : null
+
+  return (
+    <div ref={ref} className="bunting" aria-hidden="true">
+      {layout && (
+        <>
+          <svg className="bunting-cord" viewBox={`0 0 ${size.width} ${size.height}`}>
+            {layout.strings.map((string, i) => (
+              <path key={i} d={string.path} />
+            ))}
+          </svg>
+          {layout.strings.flatMap((string) =>
+            string.flags.map((flag) => (
+              <div
+                key={flag.index}
+                className="bunting-flag"
+                style={{
+                  left: flag.x,
+                  top: flag.y,
+                  width: layout.flagWidth,
+                  fontSize: layout.flagWidth * 0.76,
+                  '--angle': `${flag.angle.toFixed(2)}deg`,
+                  '--sway-delay': `${(-flag.index * 0.37).toFixed(2)}s`,
+                }}
+              >
+                <span className="bunting-flag-shape">{flag.label}</span>
+              </div>
+            ))
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+// Golden firework palette (warm white core → amber), sampled from the
+// concert reference.
+const FIREWORK_COLORS = ['#fff8e1', '#ffeeb0', '#ffe08a', '#ffd166', '#ffc23d', '#ffad1f']
+const FIREWORK_ROCKET_COUNT = 28
+const FIREWORK_ROCKET_FLIGHT = 0.75
+// Launches are spread over this window; the last one bursts at ~1.7s
+// (launch + flight) and its sparks fade by ~3s, so the show lasts ~3s.
+const FIREWORK_LAUNCH_WINDOW = 0.95
+const FIREWORK_SHOW_LENGTH = 3
+
+function pick(list) {
+  return list[Math.floor(Math.random() * list.length)]
+}
+
+// Rockets for one show: launch time (s), alternating bottom corners, and a
+// burst point as fractions of the area below the header (x of its width,
+// y of its height), kept to the upper part of it so the bursts cluster just
+// under the menu.
+function makeFireworkRockets() {
+  return Array.from({ length: FIREWORK_ROCKET_COUNT }, (_, i) => ({
+    at: (i / (FIREWORK_ROCKET_COUNT - 1)) * FIREWORK_LAUNCH_WINDOW,
+    side: i % 2 === 0 ? 'left' : 'right',
+    x: 0.12 + Math.random() * 0.76,
+    y: 0.08 + Math.random() * 0.4,
+    burst: false,
+  }))
+}
+
+// One-shot welcome fireworks: rockets shoot up from both bottom corners and
+// burst into golden streaks just under the header, drawn on a full-screen
+// canvas layered between the page and the header (so sparks pass behind the
+// header bar) — or over everything while
+// `overPopup` is set — which removes itself once the show is over. Skipped
+// entirely for users who prefer reduced motion.
+function Fireworks({ overPopup }) {
+  const canvasRef = useRef(null)
+  const [done, setDone] = useState(
+    () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  )
+
+  useEffect(() => {
+    if (done) return
+    const canvas = canvasRef.current
+    const ctx = canvas.getContext('2d')
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    let width = 0
+    let height = 0
+    // Top of the area the bursts aim for: the bottom of the header.
+    let headerBottom = 0
+    function resize() {
+      width = window.innerWidth
+      height = window.innerHeight
+      headerBottom = document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0
+      canvas.width = width * dpr
+      canvas.height = height * dpr
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    resize()
+    window.addEventListener('resize', resize)
+
+    const rockets = makeFireworkRockets()
+    // Sparks: burst streaks and rocket trail embers alike. Velocities are
+    // in px/s and decay exponentially (drag), so a burst spreads fast then
+    // hangs and droops under gravity, like the reference.
+    const sparks = []
+    const flashes = []
+    const DRAG = 2.4
+    const GRAVITY = 70
+
+    function burst(x, y) {
+      const radius = Math.min(width, height) * (0.24 + Math.random() * 0.09)
+      // All 28 bursts overlap within ~2s, so this is kept modest to bound
+      // the sparks alive at the peak (~28 × count) for slower phones.
+      const count = 80
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + Math.random() * 0.08
+        // sqrt-ish spread keeps a dense glowing core with long outer rays.
+        const speed = radius * DRAG * (0.25 + 0.75 * Math.sqrt(Math.random()))
+        sparks.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          life: 0,
+          maxLife: 0.9 + Math.random() * 0.4,
+          color: pick(FIREWORK_COLORS),
+          width: Math.random() < 0.5 ? 1.2 : 2,
+          streak: 0.05,
+        })
+      }
+      flashes.push({ x, y, radius: radius * 0.55, life: 0 })
+    }
+
+    // Show clock, advanced by the capped frame delta rather than wall time,
+    // so a backgrounded tab (rAF paused) resumes the show where it left off
+    // instead of bursting every pending rocket in one frame.
+    let t = 0
+    let last = null
+    let frame = requestAnimationFrame(tick)
+
+    function tick(now) {
+      if (last === null) last = now
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
+      t += dt
+
+      ctx.clearRect(0, 0, width, height)
+      ctx.globalCompositeOperation = 'lighter'
+
+      for (const r of rockets) {
+        if (r.burst || t < r.at) continue
+        const u = Math.min((t - r.at) / FIREWORK_ROCKET_FLIGHT, 1)
+        const eased = 1 - (1 - u) ** 2
+        const x0 = r.side === 'left' ? 0 : width
+        const x = x0 + (r.x * width - x0) * eased
+        const targetY = headerBottom + r.y * (height - headerBottom)
+        const y = height + (targetY - height) * eased
+        // Rocket head and a few short-lived embers trailing behind it.
+        ctx.fillStyle = '#fff3c4'
+        ctx.beginPath()
+        ctx.arc(x, y, 2.2, 0, Math.PI * 2)
+        ctx.fill()
+        for (let i = 0; i < 2; i++) {
+          sparks.push({
+            x,
+            y,
+            vx: (Math.random() - 0.5) * 40,
+            vy: 30 + Math.random() * 40,
+            life: 0,
+            maxLife: 0.25 + Math.random() * 0.25,
+            color: pick(FIREWORK_COLORS),
+            width: 1.2,
+            streak: 0,
+          })
+        }
+        if (u >= 1) {
+          r.burst = true
+          burst(x, y)
+        }
+      }
+
+      for (const f of flashes) {
+        f.life += dt
+        const alpha = Math.max(0, 1 - f.life / 0.35)
+        if (alpha === 0) continue
+        const glow = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.radius)
+        glow.addColorStop(0, `rgba(255, 244, 200, ${0.55 * alpha})`)
+        glow.addColorStop(1, 'rgba(255, 190, 60, 0)')
+        ctx.fillStyle = glow
+        ctx.beginPath()
+        ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2)
+        ctx.fill()
+      }
+
+      // Thousands of sparks are live at the peak, so instead of one stroke
+      // each, they're batched into one path per (color, width, alpha step)
+      // and each batch is stroked once.
+      const batches = new Map()
+      const decay = Math.exp(-DRAG * dt)
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i]
+        s.life += dt
+        if (s.life >= s.maxLife) {
+          sparks.splice(i, 1)
+          continue
+        }
+        s.vx *= decay
+        s.vy = s.vy * decay + GRAVITY * dt
+        s.x += s.vx * dt
+        s.y += s.vy * dt
+        const fade = 1 - s.life / s.maxLife
+        // Late in life, sparks flicker like the reference's glitter.
+        const alpha = fade * (fade < 0.5 && Math.random() < 0.3 ? 0.3 : 1)
+        const alphaStep = Math.ceil(alpha * 5)
+        const key = `${s.color}|${s.width}|${alphaStep}`
+        let path = batches.get(key)
+        if (!path) {
+          path = new Path2D()
+          batches.set(key, path)
+        }
+        path.moveTo(s.x, s.y)
+        path.lineTo(s.x - s.vx * s.streak - 0.1, s.y - s.vy * s.streak)
+      }
+      ctx.lineCap = 'round'
+      for (const [key, path] of batches) {
+        const [color, lineWidth, alphaStep] = key.split('|')
+        ctx.globalAlpha = alphaStep / 5
+        ctx.strokeStyle = color
+        ctx.lineWidth = lineWidth
+        ctx.stroke(path)
+      }
+      ctx.globalAlpha = 1
+
+      if (t < FIREWORK_SHOW_LENGTH || sparks.length > 0) {
+        frame = requestAnimationFrame(tick)
+      } else {
+        setDone(true)
+      }
+    }
+
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', resize)
+    }
+  }, [done])
+
+  if (done) return null
+  return (
+    <canvas
+      ref={canvasRef}
+      className={'fireworks' + (overPopup ? ' fireworks-over-popup' : '')}
+      aria-hidden="true"
+    />
+  )
+}
+
+// Concert Day 3 (local midnight); Day 4 is the day after.
+const CONCERT_DATE = new Date(2026, 11, 5)
+const DAY_MS = 24 * 60 * 60 * 1000
+
+// Whole calendar days from today to the concert: 0 on Day 3, -1 on Day 4.
+function daysUntilConcert(now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.round((CONCERT_DATE - today) / DAY_MS)
+}
+
+// Countdown poster shown over the page on load (see App for when):
+// "CÒN <n> NGÀY" around a big glowing number, or "HÔM NAY" on the concert
+// days themselves. Closes on the button, a backdrop click or Escape.
+function CountdownPopup({ days, onClose, onFirstInteraction }) {
+  // Lets App give the popup a history entry (so the phone back button closes
+  // it) on the user's first tap/key while it's shown — not on load: Chrome
+  // marks entries pushed without a user gesture as skippable, so back would
+  // jump past it and leave the site. pointerup (not pointerdown) because
+  // that's where a touch counts as a gesture. Registered here, so it only
+  // runs while the popup is actually on screen (e.g. not behind the quiz).
+  useEffect(() => {
+    window.addEventListener('pointerup', onFirstInteraction, true)
+    window.addEventListener('keydown', onFirstInteraction, true)
+    return () => {
+      window.removeEventListener('pointerup', onFirstInteraction, true)
+      window.removeEventListener('keydown', onFirstInteraction, true)
+    }
+  }, [onFirstInteraction])
+
+  useEffect(() => {
+    function handleKey(e) {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  // Focus the dialog itself on open, so keyboard/screen-reader users land in
+  // it — not the × button: focused on page load (no click yet), browsers
+  // treat that as keyboard focus and draw their focus ring around it. Tab
+  // still reaches the button next, with its own ring (see index.css).
+  const dialogRef = useRef(null)
+  useEffect(() => {
+    dialogRef.current?.focus()
+  }, [])
+
+  const isConcertDay = days <= 0
+  return (
+    <div className="countdown-overlay" onClick={onClose}>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="countdown-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={isConcertDay ? 'Hôm nay là ngày concert' : `Còn ${days} ngày đến concert`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="countdown-poster">
+          <button type="button" className="countdown-close" onClick={onClose} aria-label="Đóng">
+            <img src={closeIcon} alt="" />
+          </button>
+          {/* The phone and desktop posters (Figma Popup_mobile / Popup_desktop)
+              word the title and caption differently; CSS shows one of each. */}
+          <p className="countdown-title countdown-only-desktop">
+            <span>Concert</span>
+            <span>ATVNCG 2026</span>
+          </p>
+          <p className="countdown-title countdown-only-mobile">
+            <span>Súp Bơ ơi</span>
+            {/* "Almost time" reads wrong once the day has come. */}
+            <span>{isConcertDay ? 'tới hẹn rồi !!!' : 'sắp tới hẹn !!!'}</span>
+          </p>
+          <div className="countdown-main">
+            {isConcertDay ? (
+              <span className="countdown-today">Hôm nay</span>
+            ) : (
+              <>
+                <span className="countdown-word countdown-word-left">Còn</span>
+                <span className="countdown-number">{days}</span>
+                <span className="countdown-word">Ngày</span>
+              </>
+            )}
+          </div>
+          <p className="countdown-caption">
+            <span className="countdown-event countdown-only-mobile">Day 3-4 in Hà Nội</span>
+            <span className="countdown-event countdown-only-desktop">Day 3-4</span>
+            <span className="countdown-date">5-6/12/2026</span>
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // Add more entries here to expose new pages as options next to the brand title.
 const NAV_ITEMS = [{ key: 'confession', label: 'Góc tâm sự' }]
 
 function AppHeader({ activePage, onNavigate }) {
   return (
     <header className="app-header">
-      <div className="app-header-inner">
-        <button type="button" className="brand-button" onClick={() => onNavigate('notes')}>
-          <span className="brand-title">Súp Bơ</span>
-        </button>
-        <nav className="nav-options">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.key}
-              className={'nav-item' + (item.key === activePage ? ' nav-item-active' : '')}
-              onClick={() => onNavigate(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
+      <div className="app-header-bar">
+        <div className="app-header-inner">
+          <button type="button" className="brand-button" onClick={() => onNavigate('notes')} aria-label="Súp Bơ – trang chủ">
+            <span className="brand-title">supbo</span>
+          </button>
+          <nav className="nav-options">
+            {NAV_ITEMS.map((item) => (
+              <button
+                key={item.key}
+                className={'nav-item' + (item.key === activePage ? ' nav-item-active' : '')}
+                onClick={() => onNavigate(item.key)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        </div>
       </div>
+      <Bunting />
     </header>
   )
 }
@@ -781,7 +1155,7 @@ function TopicDetailView({
       )}
 
       <button className="fab" onClick={onAddClick} aria-label="Trả lời" title="Trả lời">
-        +
+        <img src={plusIcon} alt="" />
       </button>
     </div>
   )
@@ -858,6 +1232,11 @@ function ConfessionPage({ onBack, pushScreen }) {
   const [repliesError, setRepliesError] = useState('')
   const [repliesPage, setRepliesPage] = useState(1)
   const [repliesTotalPages, setRepliesTotalPages] = useState(1)
+  // Bumped on every loadReplies call; a response only applies if no newer
+  // call started since. Otherwise a slow answer for the previous topic, or
+  // an in-flight poll of the page just left, lands after the newer one and
+  // shows the wrong topic's replies or snaps the page back.
+  const repliesRequestRef = useRef(0)
 
   const loadTopics = useCallback(async () => {
     try {
@@ -873,18 +1252,21 @@ function ConfessionPage({ onBack, pushScreen }) {
   }, [])
 
   const loadReplies = useCallback(async (topicId, page) => {
+    const requestId = ++repliesRequestRef.current
+    const isLatest = () => repliesRequestRef.current === requestId
     try {
       const res = await fetch(`/api/topics/${topicId}/replies?page=${page}`)
       if (!res.ok) throw new Error('HTTP ' + res.status)
       const data = await res.json()
+      if (!isLatest()) return
       setReplies(data.replies)
       setRepliesPage(data.page)
       setRepliesTotalPages(data.totalPages)
       setRepliesError('')
     } catch (err) {
-      setRepliesError('Không tải được câu trả lời: ' + err.message)
+      if (isLatest()) setRepliesError('Không tải được câu trả lời: ' + err.message)
     } finally {
-      setRepliesLoaded(true)
+      if (isLatest()) setRepliesLoaded(true)
     }
   }, [])
 
@@ -908,6 +1290,11 @@ function ConfessionPage({ onBack, pushScreen }) {
   function openTopic(topic) {
     pushScreen(() => setView('list'))
     setSelectedTopic(topic)
+    // Clear the previously opened topic's replies (and its pager) so they
+    // don't show under this topic's title while its own load is in flight.
+    setReplies([])
+    setRepliesTotalPages(1)
+    setRepliesError('')
     setRepliesPage(1)
     setRepliesLoaded(false)
     setView('detail')
@@ -1017,9 +1404,9 @@ function NoteListView({
       const isRow = getComputedStyle(header).flexDirection === 'row'
       let availableWidth = headerWidth
       if (isRow) {
-        // Side by side with the subtitle (desktop/tablet) — only the
-        // leftover width after it (and the row's own gap) is actually
-        // available to the actions row.
+        // Side by side with a subtitle, if the header has one (the concert
+        // theme moved it into the app header) — only the leftover width
+        // after it (and the row's own gap) is available to the actions row.
         const subtitle = header.querySelector('.subtitle')
         const headerGap = parseFloat(getComputedStyle(header).columnGap) || 0
         availableWidth -= (subtitle ? subtitle.getBoundingClientRect().width : 0) + headerGap
@@ -1042,9 +1429,18 @@ function NoteListView({
     return () => observer.disconnect()
   }, [dateIconOnly])
 
-  const todaysNotes = notes.filter((note) => formatDateKey(note.createdAt) === selectedDate)
+  // Memoized: with thousands of notes in a day, filtering and ranking them
+  // on every unrelated re-render (overlay open/close, view toggle, …) adds
+  // up; these only change when the notes or the day do.
+  const todaysNotes = useMemo(
+    () => notes.filter((note) => formatDateKey(note.createdAt) === selectedDate),
+    [notes, selectedDate]
+  )
   const dateNoteCount = todaysNotes.length
-  const visibleNotes = todaysNotes.filter((note) => !readNoteIds.has(note.id)).slice(0, maxVisibleNotes)
+  const visibleNotes = useMemo(
+    () => todaysNotes.filter((note) => !readNoteIds.has(note.id)).slice(0, maxVisibleNotes),
+    [todaysNotes, readNoteIds, maxVisibleNotes]
+  )
 
   // Each note's scatter position is keyed off its rank here, oldest-first
   // among *all* of today's notes (not just the currently-visible ones) —
@@ -1052,8 +1448,9 @@ function NoteListView({
   // new note (always the newest) only ever gets appended a rank, instead
   // of bumping every existing note's rank/position up by one the way
   // sorting newest-first would.
-  const rankById = new Map(
-    [...todaysNotes].sort((a, b) => a.createdAt - b.createdAt).map((note, i) => [note.id, i])
+  const rankById = useMemo(
+    () => new Map([...todaysNotes].sort((a, b) => a.createdAt - b.createdAt).map((note, i) => [note.id, i])),
+    [todaysNotes]
   )
 
   // Plays the overlay's fade-out and the scatter card's shrink-out at the
@@ -1081,9 +1478,14 @@ function NoteListView({
 
   return (
     <div className="page page-list">
-      <InteractionOverlay mode={interactionMode} />
+      {/* Pet/pinch modes temporarily disabled for the concert theme.
+      <InteractionOverlay mode={interactionMode} /> */}
+      <p className="list-heading">
+        Hãy gửi tới các anh
+        <br />
+        một lời yêu thương nhé
+      </p>
       <div className="list-header">
-        <p className="subtitle">Mỗi ngày một lời yêu &lt;3</p>
         <div className="list-header-actions" ref={actionsRef}>
           <div className={'date-picker-wrap' + (dateIconOnly ? ' date-picker-icon-only' : '')}>
             <input
@@ -1096,42 +1498,63 @@ function NoteListView({
             />
             {dateIconOnly && (
               <span className="date-picker-icon-overlay">
-                <CalendarIcon />
+                <img src={calendarIcon} alt="" />
               </span>
             )}
           </div>
-          <button
-            className={'all-btn' + (interactionMode === 'pet' ? ' all-btn-active' : '')}
-            onClick={() => setInteractionMode((m) => (m === 'pet' ? null : 'pet'))}
-            aria-label={interactionMode === 'pet' ? 'Tắt chế độ xoa đầu' : 'Bật chế độ xoa đầu 🫳'}
-            title={interactionMode === 'pet' ? 'Tắt chế độ xoa đầu' : 'Bật chế độ xoa đầu 🫳'}
-          >
-            <HandPetIcon size={20} />
-          </button>
-          <button
-            className={'all-btn' + (interactionMode === 'pinch' ? ' all-btn-active-pinch' : '')}
-            onClick={() => setInteractionMode((m) => (m === 'pinch' ? null : 'pinch'))}
-            aria-label={interactionMode === 'pinch' ? 'Tắt chế độ véo má' : 'Bật chế độ véo má 🤏'}
-            title={interactionMode === 'pinch' ? 'Tắt chế độ véo má' : 'Bật chế độ véo má 🤏'}
-          >
-            <HandPinchIcon size={20} />
-          </button>
-          <button
-            className="all-btn"
-            onClick={() => setNotesHidden((hidden) => !hidden)}
-            aria-label={notesHidden ? 'Hiện note' : 'Ẩn note'}
-            title={notesHidden ? 'Hiện note' : 'Ẩn note'}
-          >
-            {notesHidden ? <EyeOffIcon /> : <EyeIcon />}
-          </button>
-          <button
-            className="all-btn"
-            onClick={() => setDisplayMode((mode) => (mode === 'scatter' ? 'list' : 'scatter'))}
-            aria-label={displayMode === 'scatter' ? 'Xem dạng danh sách' : 'Xem ngẫu nhiên'}
-            title={displayMode === 'scatter' ? 'Xem dạng danh sách' : 'Xem ngẫu nhiên'}
-          >
-            {displayMode === 'scatter' ? <ListIcon /> : <ShuffleIcon />}
-          </button>
+          {/* Grouped so the date pill sits at the left and these at the right
+              (space-between) while staying two children for the width check
+              above. */}
+          <div className="list-header-buttons">
+            {/* Pet/pinch buttons temporarily disabled for the concert theme.
+            <button
+              className={'all-btn' + (interactionMode === 'pet' ? ' all-btn-active' : '')}
+              onClick={() => setInteractionMode((m) => (m === 'pet' ? null : 'pet'))}
+              aria-label={interactionMode === 'pet' ? 'Tắt chế độ xoa đầu' : 'Bật chế độ xoa đầu 🫳'}
+              title={interactionMode === 'pet' ? 'Tắt chế độ xoa đầu' : 'Bật chế độ xoa đầu 🫳'}
+            >
+              <HandPetIcon size={20} />
+            </button>
+            <button
+              className={'all-btn' + (interactionMode === 'pinch' ? ' all-btn-active-pinch' : '')}
+              onClick={() => setInteractionMode((m) => (m === 'pinch' ? null : 'pinch'))}
+              aria-label={interactionMode === 'pinch' ? 'Tắt chế độ véo má' : 'Bật chế độ véo má 🤏'}
+              title={interactionMode === 'pinch' ? 'Tắt chế độ véo má' : 'Bật chế độ véo má 🤏'}
+            >
+              <HandPinchIcon size={20} />
+            </button>
+            */}
+            <button
+              className="all-btn"
+              onClick={() => setNotesHidden((hidden) => !hidden)}
+              aria-label={notesHidden ? 'Hiện note' : 'Ẩn note'}
+              title={notesHidden ? 'Hiện note' : 'Ẩn note'}
+            >
+              {/* The design's icons come with their own ring and glow; the
+                  toggled-state glyphs get the same ring from CSS. */}
+              {notesHidden ? (
+                <span className="all-btn-ring">
+                  <EyeOffIcon size={16} />
+                </span>
+              ) : (
+                <img className="all-btn-img" src={eyeIcon} alt="" />
+              )}
+            </button>
+            <button
+              className="all-btn"
+              onClick={() => setDisplayMode((mode) => (mode === 'scatter' ? 'list' : 'scatter'))}
+              aria-label={displayMode === 'scatter' ? 'Xem dạng danh sách' : 'Xem ngẫu nhiên'}
+              title={displayMode === 'scatter' ? 'Xem dạng danh sách' : 'Xem ngẫu nhiên'}
+            >
+              {displayMode === 'scatter' ? (
+                <img className="all-btn-img" src={listIcon} alt="" />
+              ) : (
+                <span className="all-btn-ring">
+                  <ShuffleIcon size={16} />
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1162,18 +1585,25 @@ function NoteListView({
         )}
       </div>
 
-      <p className="love-count-text">
-        Hôm nay có <span className="love-count-number">{dateNoteCount}</span> tình iu gửi đến bạn học Nguyễn Mạnh Cường
-      </p>
-
-      {!loaded && !error && <p className="empty-state">Đang tải...</p>}
+      {/* Only once the day has loaded: while switching days the list is
+          empty, and "0" would flash before the real count. */}
+      {loaded ? (
+        <p className="love-count-text">
+          Hôm nay có <span className="love-count-number">{dateNoteCount}</span> lời thương gửi tới các Anh Tài{' '}
+          <img className="love-count-heart" src={heartIcon} alt="" />
+        </p>
+      ) : (
+        !error && <p className="love-count-text">Đang tải...</p>
+      )}
 
       {expandedNote && (
         <NoteExpandOverlay note={expandedNote} onClose={closeExpandedNote} closing={overlayClosing} />
       )}
 
-      <button className="fab" onClick={onAddClick} aria-label="Thêm note" title="Thêm note">
-        +
+      {/* In the page flow under the count, where the design puts it, rather
+          than pinned to the corner like the reply button. */}
+      <button className="fab fab-inline" onClick={onAddClick} aria-label="Thêm note" title="Thêm note">
+        <img src={plusIcon} alt="" />
       </button>
     </div>
   )
@@ -1548,6 +1978,29 @@ export default function App() {
   // home screen, so an unhandled back there falls through and actually
   // exits, which is correct.
   const backStackRef = useRef([])
+  const [countdownDays] = useState(() => daysUntilConcert())
+  // Shown through the last concert day (Day 4 is one day after Day 3).
+  const [countdownOpen, setCountdownOpen] = useState(countdownDays >= -1)
+  // The popup's back-stack handler once its history entry is pushed, and a
+  // flag set once a close is under way (so a double click/Escape doesn't go
+  // back twice, which would leave the site).
+  const countdownBackRef = useRef(null)
+  const countdownClosingRef = useRef(false)
+  // When the popup has its own history entry on top, closing it (×, Escape,
+  // backdrop) goes back one entry and the popstate handler hides it, so the
+  // phone back button also closes it instead of exiting. Otherwise (no entry
+  // yet, see the effect below) it just hides.
+  const closeCountdown = useCallback(() => {
+    if (countdownClosingRef.current) return
+    countdownClosingRef.current = true
+    const stack = backStackRef.current
+    if (countdownBackRef.current && stack[stack.length - 1] === countdownBackRef.current) {
+      window.history.back()
+    } else {
+      backStackRef.current = stack.filter((fn) => fn !== countdownBackRef.current)
+      setCountdownOpen(false)
+    }
+  }, [])
 
   function pushScreen(onBack) {
     window.history.pushState({ appNav: true }, '')
@@ -1561,6 +2014,32 @@ export default function App() {
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  // Gives the popup its own history entry, called by CountdownPopup on the
+  // user's first tap/key while it's on screen (see there for why not on load).
+  const pushCountdownEntry = useCallback(() => {
+    if (countdownBackRef.current || countdownClosingRef.current) return
+    const onBack = () => {
+      countdownClosingRef.current = true
+      setCountdownOpen(false)
+    }
+    countdownBackRef.current = onBack
+    window.history.pushState({ appNav: true }, '')
+    backStackRef.current.push(onBack)
+  }, [])
+
+  // The list now only holds the previously selected day's notes, so clear
+  // it and show "Đang tải..." until the new day arrives instead of briefly
+  // showing a 0 count for it.
+  const selectDate = useCallback((date) => {
+    if (date === selectedDateRef.current) return
+    // Updated right away (not just on the next render) so a request for the
+    // old day finishing in between is already seen as stale.
+    selectedDateRef.current = date
+    setSelectedDate(date)
+    setNotes([])
+    setNotesLoaded(false)
   }, [])
 
   const loadNotes = useCallback(async () => {
@@ -1593,6 +2072,13 @@ export default function App() {
   // fetches the whole day only when the day or screen changes. A note
   // deleted from the database meanwhile stays on screen until then.
   const pollNotes = useCallback(async () => {
+    // Polls only run while "today" is on screen, so a different today means
+    // midnight passed with the tab open (common on concert nights). Move to
+    // the new day — its notes would never match the old day's range, and the
+    // count would keep saying "Hôm nay" about yesterday.
+    const today = formatDateKey(Date.now())
+    if (today !== selectedDate) return selectDate(today)
+
     const newest = notesRef.current.reduce((max, note) => Math.max(max, note.createdAt), -Infinity)
     // Nothing to build on (an empty day, or the first load failed) — the
     // whole day is just as cheap or needed anyway.
@@ -1617,20 +2103,7 @@ export default function App() {
     } catch (err) {
       if (selectedDateRef.current === date) setError('Không tải được note: ' + err.message)
     }
-  }, [selectedDate, loadNotes])
-
-  // The list now only holds the previously selected day's notes, so clear
-  // it and show "Đang tải..." until the new day arrives instead of briefly
-  // showing a 0 count for it.
-  const selectDate = useCallback((date) => {
-    if (date === selectedDateRef.current) return
-    // Updated right away (not just on the next render) so a request for the
-    // old day finishing in between is already seen as stale.
-    selectedDateRef.current = date
-    setSelectedDate(date)
-    setNotes([])
-    setNotesLoaded(false)
-  }, [])
+  }, [selectedDate, loadNotes, selectDate])
 
   // NoteListView used to own the selected day, so leaving the list (writing
   // a note, opening the confession page) and coming back reset it to today
@@ -1642,9 +2115,11 @@ export default function App() {
   useEffect(() => {
     loadNotes()
     if (page !== 'notes' || view !== 'list') return
+    // A past day can't get new notes, so there's nothing to poll for.
+    if (selectedDate !== formatDateKey(Date.now())) return
     const interval = setInterval(whenActive(pollNotes), POLL_INTERVAL_MS)
     return () => clearInterval(interval)
-  }, [loadNotes, pollNotes, page, view])
+  }, [loadNotes, pollNotes, page, view, selectedDate])
 
   // Clicking a nav item that's already active toggles back to the notes
   // home screen instead of doing nothing.
@@ -1675,33 +2150,43 @@ export default function App() {
 
   return (
     <>
-      <AppHeader activePage={page} onNavigate={handleNavigate} />
-      {page === 'confession' ? (
-        <ConfessionPage onBack={() => window.history.back()} pushScreen={pushScreen} />
-      ) : view === 'create' ? (
-        <NoteCreateView
-          onCancel={() => window.history.back()}
-          onCreated={async (note) => {
-            postedNotesRef.current.push(note)
-            await loadNotes()
-            window.history.back()
-          }}
-        />
-      ) : (
-        <NoteListView
-          notes={notes}
-          error={error}
-          loaded={notesLoaded}
-          readNoteIds={readNoteIds}
-          onNoteRead={markNoteRead}
-          selectedDate={selectedDate}
-          onSelectDate={selectDate}
-          onAddClick={() => {
-            pushScreen(() => setView('list'))
-            setView('create')
-          }}
-        />
+      {/* The welcome fireworks start on load, drawn over the countdown popup
+          while it's open and back under the header once it's closed. */}
+      <Fireworks overPopup={countdownOpen} />
+      {countdownOpen && (
+        <CountdownPopup days={countdownDays} onClose={closeCountdown} onFirstInteraction={pushCountdownEntry} />
       )}
+      {/* Inert while the popup is open, so keyboard users can't Tab to (and
+          open) screens hidden behind it. */}
+      <div className="app-shell" inert={countdownOpen ? '' : undefined}>
+        <AppHeader activePage={page} onNavigate={handleNavigate} />
+        {page === 'confession' ? (
+          <ConfessionPage onBack={() => window.history.back()} pushScreen={pushScreen} />
+        ) : view === 'create' ? (
+          <NoteCreateView
+            onCancel={() => window.history.back()}
+            onCreated={async (note) => {
+              postedNotesRef.current.push(note)
+              await loadNotes()
+              window.history.back()
+            }}
+          />
+        ) : (
+          <NoteListView
+            notes={notes}
+            error={error}
+            loaded={notesLoaded}
+            readNoteIds={readNoteIds}
+            onNoteRead={markNoteRead}
+            selectedDate={selectedDate}
+            onSelectDate={selectDate}
+            onAddClick={() => {
+              pushScreen(() => setView('list'))
+              setView('create')
+            }}
+          />
+        )}
+      </div>
     </>
   )
 }

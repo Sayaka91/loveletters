@@ -20,10 +20,6 @@ function toApiQuestion(row) {
 
 export default async function handler(req, res) {
   if (req.method === 'GET') {
-    // Quiz content changes rarely (unlike notes/topics), so a longer edge
-    // cache than those is fine here.
-    res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=120')
-
     const [configResult, questionsResult] = await Promise.all([
       supabase.from('quiz_config').select('title, subtitle, time_limit').eq('id', 'default').maybeSingle(),
       supabase
@@ -34,6 +30,10 @@ export default async function handler(req, res) {
     if (configResult.error) return res.status(500).json({ error: configResult.error.message })
     if (questionsResult.error) return res.status(500).json({ error: questionsResult.error.message })
 
+    // Quiz content changes rarely (unlike notes/topics), so a longer edge
+    // cache than those is fine here. Set only on success so an error is
+    // never what gets cached.
+    res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=120')
     return res.status(200).json({
       title: configResult.data?.title || '🔒 Em là ai?',
       subtitle: configResult.data?.subtitle || 'Trả lời đúng các câu hỏi để vào trang nhé!',
