@@ -1,4 +1,11 @@
 import { createClient } from '@supabase/supabase-js'
+import {
+  MAX_REPLIES_PER_MINUTE,
+  TOO_MANY_WRITES_MESSAGE,
+  WRITE_WINDOW_MS,
+  clientIp,
+  takeIpWriteSlot
+} from '../../_lib/writeLimits.js'
 
 const MAX_CONTENT_LENGTH = 1000
 const REPLIES_PAGE_SIZE = 30
@@ -27,6 +34,9 @@ export default async function handler(req, res) {
     // the "load the last page" trick via a huge page number after posting
     // a reply) — that rare case falls back to a second, corrected query.
     const requestedPage = Math.max(1, parseInt(req.query.page, 10) || 1)
+    // 'desc' lists newest first ("Mới nhất"); anything else keeps the
+    // default oldest first. Same rule as server/index.js.
+    const ascending = req.query.order !== 'desc'
     let from = (requestedPage - 1) * REPLIES_PAGE_SIZE
     let to = from + REPLIES_PAGE_SIZE - 1
 
@@ -34,7 +44,7 @@ export default async function handler(req, res) {
       .from('replies')
       .select('id, topic_id, content, created_at', { count: 'exact' })
       .eq('topic_id', topicId)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending })
       .range(from, to)
     if (error) return res.status(500).json({ error: error.message })
 
@@ -49,16 +59,18 @@ export default async function handler(req, res) {
         .from('replies')
         .select('id, topic_id, content, created_at')
         .eq('topic_id', topicId)
-        .order('created_at', { ascending: true })
+        .order('created_at', { ascending })
         .range(from, to)
       if (corrected.error) return res.status(500).json({ error: corrected.error.message })
       data = corrected.data
     }
 
-    // Short edge cache so the app's 5s polling (and multiple tabs/devices
-    // polling the same topic) doesn't hit Supabase on every single request.
-    // Set only on success so an error is never what gets cached.
-    res.setHeader('Cache-Control', 's-maxage=2, stale-while-revalidate=8')
+    // Edge cache so the app's polling (and multiple tabs/devices polling the
+    // same topic) doesn't hit Supabase on every request. As long as the
+    // client's poll interval at least: shorter, and every poll from one tab
+    // would miss the cache. Set only on success so an error is never what
+    // gets cached.
+    res.setHeader('Cache-Control', 's-maxage=10, stale-while-revalidate=30')
     return res.status(200).json({ replies: data.map(toApiReply), page, totalPages, total })
   }
 
@@ -67,6 +79,18 @@ export default async function handler(req, res) {
     const trimmedContent = typeof content === 'string' ? content.trim() : ''
     if (!trimmedContent) {
       return res.status(400).json({ error: 'content is required' })
+    }
+    // Write limits (see api/_lib/writeLimits.js), as for notes.
+    if (!takeIpWriteSlot(clientIp(req))) {
+      return res.status(429).json({ error: TOO_MANY_WRITES_MESSAGE })
+    }
+    const recent = await supabase
+      .from('replies')
+      .select('id', { count: 'exact', head: true })
+      .gte('created_at', new Date(Date.now() - WRITE_WINDOW_MS).toISOString())
+    if (recent.error) return res.status(500).json({ error: recent.error.message })
+    if ((recent.count ?? 0) >= MAX_REPLIES_PER_MINUTE) {
+      return res.status(429).json({ error: TOO_MANY_WRITES_MESSAGE })
     }
 
     const { data, error } = await supabase

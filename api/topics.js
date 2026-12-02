@@ -24,12 +24,12 @@ export default async function handler(req, res) {
       .select('id, title, created_at, replies(count)')
       .order('created_at', { ascending: false })
     if (error) return res.status(500).json({ error: error.message })
-    // Edge cache at least as long as the app's 5s polling interval —
-    // anything shorter expires between two polls from the same tab, so
-    // every poll would still invoke the Function (billed as Fast Origin
-    // Transfer) and hit Supabase. Set only on success so an error is never
-    // what gets cached.
-    res.setHeader('Cache-Control', 's-maxage=5, stale-while-revalidate=25')
+    // Edge cache — never shorter than the app's polling interval, or every
+    // poll from the same tab would still invoke the Function (billed as Fast
+    // Origin Transfer) and hit Supabase. Topics are seeded by hand and only
+    // their reply counts move, so the topic list polls every 30s and this
+    // matches it. Set only on success so an error is never what gets cached.
+    res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60')
     return res.status(200).json(data.map(toApiTopic))
   }
 

@@ -9,9 +9,6 @@
   /* Rendered height of the whole .app-header — single source of truth,
      other rules derive their sizing from it. */
   --header-h: var(--header-bar-h);
-  /* Height of the bunting strip laid over the top of the header (and the
-     page's top padding under it); it takes no layout space of its own. */
-  --bunting-h: 156px;
 
   /* "Sunset" concert palette (Figma "Sup bo letter"): white type and
      hairline-white glass controls over a gold → ember → maroon sky. */
@@ -24,11 +21,19 @@
   --font-title: 'Phudu', sans-serif;
   /* Inter at its largest optical size is the design's "Inter Display". */
   --font-ui: 'Inter', sans-serif;
-  /* The design uses SVN-Gilroy, a commercial font (Radomir Tinkov, no web
-     license), so Be Vietnam Pro stands in. SVN-Gilroy is deliberately not
-     in this stack: many Vietnamese designers' machines have it installed,
-     and those would render the site differently from everyone else. */
-  --font-body: 'Be Vietnam Pro', sans-serif;
+  /* The design uses SVN-Gilroy, a commercial font with no web license, so
+     Inter Display (Inter at its largest optical size) stands in for it —
+     rules using --font-body also set font-variation-settings: 'opsz' 32.
+     SVN-Gilroy is deliberately not in this stack: many Vietnamese designers'
+     machines have it installed, and those would render the site
+     differently from everyone else. The whole site uses only Boldonse,
+     Phudu and Inter. */
+  --font-body: 'Inter', sans-serif;
+
+  /* Frosted glass cards (note list, topics, replies). */
+  --glass-card-bg: rgba(255, 255, 255, 0.32);
+  --glass-card-glow: 0 0 4px rgba(255, 255, 255, 0.61);
+  --soft-text-shadow: 0 4px 4px rgba(0, 0, 0, 0.1);
 
   /* Flat accents for the screens the design doesn't cover (forms, topics,
      quiz), sampled from the same sky. */
@@ -46,9 +51,16 @@
   --card-glass: rgba(36, 19, 10, 0.62);
 }
 
+/* Desktop header: 40px around the 40px brand (Figma Desktop frames). */
+@media (min-width: 601px) {
+  :root {
+    --header-bar-h: 120px;
+  }
+}
+
 body {
   margin: 0;
-  font-family: 'Mali', cursive;
+  font-family: var(--font-ui);
   background: var(--page-bg);
   color: var(--text-main);
   position: relative;
@@ -72,9 +84,12 @@ body::before {
   z-index: 1;
 }
 
-/* Countdown popup (see CountdownPopup): a 320×400 sunset poster with a big
-   glowing number, over everything including the header. Sizes are in cqw
-   of the poster (design px / 3.2) so it scales down as one piece. */
+/* Countdown popup (see CountdownPopup; Figma iPhone 21 / Desktop 12): a
+   320×400 sunset poster on phones, 600×400 on wider screens, over
+   everything including the header. "ARE YOU / READY!!!!!!!" on top, the
+   big "CÒN <n> NGÀY" or "D3"/"D4" a little below the middle, one caption
+   line at the bottom. Sizes are in cqw of the poster (design px / 3.2 on
+   phones, / 6 on desktop) so it scales down as one piece. */
 .countdown-overlay {
   position: fixed;
   inset: 0;
@@ -118,7 +133,10 @@ body::before {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 6.25cqw 3.125cqw;
+  /* Percentages, not cqw: a container's own padding can't use its own
+     container units (they'd fall back to the viewport). Percentage padding
+     is of the dialog's width, which is the poster's width. */
+  padding: 9.375% 3.125%;
   font-family: var(--font-title);
   font-weight: 700;
   text-transform: uppercase;
@@ -139,14 +157,12 @@ body::before {
   pointer-events: none;
 }
 
-/* Cream-to-white text fill shared by all the poster's lettering. */
+/* White-to-cream text fill shared by the title, the words and the number. */
 .countdown-title span,
 .countdown-word,
-.countdown-number,
-.countdown-today,
-.countdown-caption span {
+.countdown-big {
   position: relative;
-  background: linear-gradient(0deg, var(--cream) 21%, #fff 76%);
+  background: linear-gradient(180deg, #fff 22.7%, var(--cream) 78.3%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -158,13 +174,12 @@ body::before {
   display: flex;
   flex-direction: column;
   align-items: center;
-  font-size: 9.375cqw;
-  line-height: 1;
+  font-size: 12.1875cqw;
+  line-height: 1.06;
 }
 
-/* The title runs the other way: white on top, cream at the bottom. */
-.countdown-title span {
-  background-image: linear-gradient(180deg, #fff 23%, var(--cream) 78%);
+.countdown-title span + span {
+  margin-top: -1.25cqw;
 }
 
 .countdown-close {
@@ -200,13 +215,13 @@ body::before {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 8px rgba(255, 255, 255, 0.8);
 }
 
-/* Centered on the card itself (not between title and caption), as in the
-   design. */
+/* Centered on the card itself (not between title and caption), a little
+   below the middle as in the design. */
 .countdown-main {
   position: absolute;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, calc(-50% + 4.0625cqw));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -217,79 +232,56 @@ body::before {
   font-size: 8.125cqw;
 }
 
-/* Fixed width (58px in the design) so the number keeps its place whether
-   the words beside it are wider or narrower. */
+/* Fixed width so the number stays centered whether the words beside it
+   are wider or narrower. */
 .countdown-word-left {
   width: 18.125cqw;
+  text-align: right;
 }
 
-/* A drop-shadow filter rather than text-shadow: with transparent,
-   background-clipped text a text-shadow paints over the gradient. */
-.countdown-number,
-.countdown-today {
-  line-height: 1;
-  filter: drop-shadow(0 0 4px #fff);
-}
-
-.countdown-number {
-  font-size: 56.25cqw;
-}
-
-.countdown-today {
-  font-size: 20cqw;
+.countdown-big {
+  font-size: 40.625cqw;
+  line-height: 0.8;
 }
 
 .countdown-caption {
   position: relative;
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.countdown-event {
-  font-size: 6.25cqw;
+  font-size: 4.375cqw;
   line-height: 1;
 }
 
-.countdown-date {
-  font-size: 5cqw;
-  line-height: 1.2;
+/* The caption runs the other way: white at the top, warm cream below. */
+.countdown-caption span {
+  background: linear-gradient(0deg, #fee8c6 21%, #fff 76%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
-.countdown-only-desktop {
-  display: none;
-}
-
-/* Wider screens get the 600×400 landscape poster (Figma Popup_desktop):
-   the page's sky as its backdrop, "CONCERT / ATVNCG 2026" on top, a
-   bigger number and a warmer caption. Sizes are again in cqw of the
-   poster, here design px / 6. Same breakpoint as MOBILE_BREAKPOINT_PX. */
+/* Wider screens: the 600×400 poster with the same art and the same px
+   sizes (so here they are design px / 6). Same breakpoint as
+   MOBILE_BREAKPOINT_PX. */
 @media (min-width: 601px) {
-  .countdown-only-mobile {
-    display: none;
-  }
-
-  .countdown-only-desktop {
-    display: flex;
-  }
-
   .countdown-poster {
     width: min(600px, 100vw - 48px, (100vh - 48px) * 600 / 400);
     aspect-ratio: 600 / 400;
-    padding: 2cqw 1.667cqw 3.333cqw;
+    padding: 5% 1.667%;
   }
 
   .countdown-poster::before {
     left: 0;
-    top: 0;
+    top: -10%;
     width: 100%;
-    height: 187.55%;
-    background-image: url('./assets/theme/hero-bg.webp');
+    height: 187.5%;
   }
 
   .countdown-title {
-    font-size: 5.333cqw;
+    font-size: 6.5cqw;
+  }
+
+  .countdown-title span + span {
+    margin-top: -0.667cqw;
   }
 
   .countdown-close {
@@ -300,37 +292,24 @@ body::before {
   }
 
   .countdown-main {
-    gap: 4cqw;
+    transform: translate(-50%, calc(-50% + 2.167cqw));
+    gap: 3.333cqw;
   }
 
   .countdown-word {
-    font-size: 5.333cqw;
+    font-size: 4.333cqw;
   }
 
   .countdown-word-left {
-    width: 11.833cqw;
+    width: 9.667cqw;
   }
 
-  .countdown-number {
-    font-size: 33.333cqw;
-    filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.5));
+  .countdown-big {
+    font-size: 21.667cqw;
   }
 
-  .countdown-today {
-    font-size: 12cqw;
-  }
-
-  /* Warm gold at the bottom of the caption instead of cream. */
-  .countdown-caption span {
-    background-image: linear-gradient(0deg, #ffc971 21%, #fff 76%);
-  }
-
-  .countdown-event {
-    font-size: 4.667cqw;
-  }
-
-  .countdown-date {
-    font-size: 2.667cqw;
+  .countdown-caption {
+    font-size: 2.333cqw;
   }
 }
 
@@ -426,99 +405,32 @@ body::before {
   padding-bottom: 5px;
 }
 
-/* Bunting (see Bunting): laid over the header bar and the page's top
-   padding, never blocking clicks on what's under it. Clipped sideways only,
-   so a flag swaying past the viewport edge can't cause a sideways scroll
-   while the lowest flags (bigger on desktop) can still hang below the
-   strip. Browsers without overflow: clip fall back to hidden. */
-.bunting {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  height: var(--bunting-h);
-  overflow: hidden;
-  overflow-x: clip;
-  overflow-y: visible;
-  pointer-events: none;
-}
-
-.bunting-cord {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.bunting-cord path {
-  fill: none;
-  stroke: #fff;
-  stroke-width: 1.4px;
-}
-
-/* Hangs by its top center from the cord, tilted to the cord's slope. */
-.bunting-flag {
-  position: absolute;
-  transform: translateX(-50%) rotate(var(--angle));
-  transform-origin: top center;
-}
-
-/* White pennant: a rectangle ending in a point, letter in the upper part. */
-.bunting-flag-shape {
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  width: 100%;
-  aspect-ratio: 1 / 1.32;
-  padding-top: 16%;
-  background: #fff;
-  clip-path: polygon(0 0, 100% 0, 100% 72%, 50% 100%, 0 72%);
-  color: #fbb256;
-  font-family: var(--font-body);
-  font-weight: 800;
-  line-height: 1;
-  transform-origin: top center;
-  /* Sways for ~30s after load, then rests, so a page left open doesn't
-     keep repainting 16 flags every frame. */
-  animation: flag-sway 5.2s ease-in-out 6;
-  animation-delay: var(--sway-delay);
-}
-
-/* One full swing that starts and ends upright, so when the sway stops the
-   flag settles without a jump. */
-@keyframes flag-sway {
-  0%,
-  100% {
-    transform: rotate(0deg);
+/* Desktop header spans the whole width (Figma Desktop frames): 40px brand,
+   24px link, 40px from every edge. */
+@media (min-width: 601px) {
+  .app-header-inner {
+    max-width: none;
+    padding: 40px;
   }
-  25% {
-    transform: rotate(-4deg);
-  }
-  75% {
-    transform: rotate(4deg);
-  }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .bunting-flag-shape {
-    animation: none;
+  .brand-title {
+    font-size: 40px;
+  }
+
+  .nav-item {
+    font-size: 24px;
   }
 }
 
 .page {
   max-width: 640px;
   margin: 0 auto;
-  /* 60px on top, like the notes page, so the bunting hanging over the top
-     of every screen clears the back arrow and title. */
-  padding: 60px 16px 80px;
+  padding: 40px 16px 80px;
 }
 
 .page-list {
-  max-width: 1100px;
-  /* 60px on top leaves room for the bunting hanging over it. */
-  padding: 60px 20px 24px;
+  max-width: none;
+  padding: 64px 20px 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -672,7 +584,7 @@ body::before {
 h1 {
   text-align: center;
   margin-bottom: 4px;
-  font-family: 'Mali', cursive;
+  font-family: var(--font-title);
   font-weight: 400;
   font-size: 2.75rem;
   display: flex;
@@ -735,7 +647,7 @@ h1 {
   border: none;
   padding: 6px 14px;
   border-radius: 8px;
-  font-family: 'Mali', cursive;
+  font-family: var(--font-ui);
   font-size: 1.1rem;
   cursor: pointer;
 }
@@ -770,22 +682,21 @@ h1 {
   text-align: center;
 }
 
-.note-list {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
+/* List mode (Figma iPhone 25 / Desktop 11): a scrolling column of frosted
+   cards over the photo, 10px in from its edges, 654px wide on desktop. */
 .note-list-scroll {
-  max-width: 640px;
-  width: 100%;
-  max-height: 100%;
-  overflow-y: auto;
-  padding-right: 4px;
   position: relative;
   z-index: 1;
+  align-self: stretch;
+  width: calc(100% - 20px);
+  max-width: 654px;
+  margin: 10px auto;
+  padding: 30px 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -876,6 +787,7 @@ h1 {
 
 .scatter-card .note-meta-compact {
   font-family: var(--font-body);
+  font-variation-settings: 'opsz' 32;
   font-weight: 600;
   font-size: 20px;
   line-height: 1;
@@ -960,24 +872,6 @@ h1 {
   font-size: 0.9rem;
 }
 
-@keyframes note-card-fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
-.note-card {
-  background: var(--card-glass);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  border: 1px solid var(--border-soft);
-  padding: 14px 16px;
-  border-radius: 12px;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2);
-  animation: note-card-fade-in 0.25s ease-out;
-}
-
 .note-content {
   margin: 0 0 8px;
   white-space: pre-wrap;
@@ -993,80 +887,10 @@ h1 {
   text-align: right;
 }
 
-.note-content-clamped {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-/* Note list rows: a bit larger than the mini scatter card's compact text
-   (.note-meta-compact, 0.78rem/0.68rem), well below the 1.4rem default. */
-.note-content-list {
-  font-size: 0.95rem;
-}
-
-/* Topic detail title and reply text, both sized to match .topic-title
-   (1.3rem) as seen on the topic list screen, rather than the large
-   default h1 / 1.4rem note-content sizes. */
-.topic-detail-title {
-  font-size: 1.3rem;
-}
-
-.reply-content {
-  font-size: 1.05rem;
-}
-
-.see-more-btn {
-  display: block;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: -4px 0 8px;
-  font-family: 'Mali', cursive;
-  font-size: 0.95rem;
-  color: var(--accent);
-  cursor: pointer;
-}
-
-.see-more-btn:hover {
-  text-decoration: underline;
-}
-
 .empty-state {
   text-align: center;
   color: var(--text-muted);
   margin-top: 40px;
-}
-
-.pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  margin-top: 20px;
-  color: var(--text-muted);
-  font-size: 0.95rem;
-}
-
-.pagination button {
-  background: var(--surface);
-  color: var(--accent);
-  border: 1px solid var(--border-soft);
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-family: 'Mali', cursive;
-  font-size: 1rem;
-  cursor: pointer;
-}
-
-.pagination button:hover:not(:disabled) {
-  background: var(--hover-soft);
-}
-
-.pagination button:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 .back-link {
@@ -1121,75 +945,470 @@ h1 {
   align-self: flex-end;
 }
 
-.topic-list {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+@keyframes note-card-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
-.topic-card {
-  background: var(--card-glass);
-  border: 1px solid var(--border-soft);
-  padding: 14px 16px;
-  border-radius: 12px;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2);
+/* Frosted card shared by list-mode notes, topics and replies. */
+.glass-card {
+  background: var(--glass-card-bg);
+  border: var(--glass-border);
+  border-radius: 10px;
+  box-shadow: var(--glass-card-glow);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  color: #fff;
+  animation: note-card-fade-in 0.25s ease-out;
+}
+
+/* Pill like the date picker, for text buttons such as "Đọc theo". */
+.glass-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 33px;
+  padding: 0 16px;
+  gap: 16px;
+  background: rgba(255, 255, 255, 0.01);
+  color: #fff;
+  border: var(--glass-border);
+  border-radius: 999px;
+  box-shadow: var(--glass-glow);
+  font-family: var(--font-ui);
+  font-variation-settings: 'opsz' 32;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.glass-pill:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.note-list-card {
+  flex-shrink: 0;
+  /* Frostier than the other glass cards: it sits right on the photo. */
+  background: rgba(255, 255, 255, 0.4);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+/* Same exit as a name tag (.scatter-card-leaving) once its note is read. */
+.note-list-card.note-list-card-leaving {
+  opacity: 0;
+  transform: scale(0.95);
+  pointer-events: none;
+}
+
+.note-list-card-button {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 20px;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-variation-settings: 'opsz' 32;
 }
 
-.topic-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+.note-list-author {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.topic-title {
-  margin: 0;
-  color: var(--text-accent);
-  font-size: 1.3rem;
+/* The start of the message: 3 lines on phones, 2 on the wider desktop
+   card, as in the design. */
+.note-list-content {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+  text-shadow: var(--soft-text-shadow);
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
-.topic-meta-row {
+/* Count line and the add button: stacked on phones (button at the right
+   under the count), one row on desktop. */
+.list-footer {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 12px;
 }
 
 .love-count-text {
   margin: 0;
-  padding: 10px 0;
-  font-family: var(--font-body);
-  font-size: 16px;
-  line-height: 1.2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1;
   color: #fff;
 }
 
 .love-count-number {
-  margin: 0 1px;
   font-family: var(--font-display);
-  font-size: 14px;
 }
 
 .love-count-heart {
+  width: 18px;
+  height: 18px;
+}
+
+/* Desktop notes page (Figma Desktop 7 / 11 / 12): full width with 40px
+   sides, everything scaled up, and the photo board going wide to fill
+   what's left of the screen. */
+@media (min-width: 601px) {
+  .page-list {
+    padding: 20px 40px;
+  }
+
+  .list-heading {
+    margin-bottom: 8px;
+    font-size: 36px;
+  }
+
+  .date-picker {
+    height: 46px;
+    padding: 0 20px;
+    border-width: 1px;
+    font-size: 24px;
+  }
+
+  .date-picker::-webkit-calendar-picker-indicator {
+    width: 20px;
+    height: 21px;
+    background-size: 20px 21px;
+  }
+
+  .date-picker-icon-only.date-picker {
+    width: 46px;
+  }
+
+  .all-btn {
+    width: 45px;
+    height: 45px;
+  }
+
+  /* The icon SVGs are drawn for a 32.8px ring with a 4px glow; scaled to
+     the 45px desktop ring. */
+  .all-btn-img {
+    left: -5.5px;
+    top: -5.5px;
+    width: 56px;
+    height: 56px;
+  }
+
+  .notes-stage {
+    /* Heading, controls, footer, gaps and padding: ~330px. */
+    max-height: calc(100svh - var(--header-h) - 330px);
+  }
+
+  .note-list-content {
+    -webkit-line-clamp: 2;
+  }
+
+  .list-footer {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 10px 0;
+  }
+
+  .love-count-text {
+    gap: 12px;
+    font-size: 24px;
+  }
+
+  .love-count-heart {
+    width: 24px;
+    height: 24px;
+  }
+
+  .fab.fab-inline {
+    width: 80px;
+    height: 80px;
+  }
+
+  .fab.fab-inline img {
+    left: -5.7px;
+    top: -5.7px;
+    width: 91.4px;
+    height: 91.4px;
+  }
+}
+
+/* ── Góc tâm sự (Figma iPhone 22–24, Desktop 9) ─────────────────────── */
+
+.page-confession {
+  max-width: 430px;
+  padding: 100px 20px 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.page-title {
+  display: block;
+  margin: 0 0 28px;
+  font-family: var(--font-title);
+  font-weight: 700;
+  font-size: 36px;
+  line-height: 1.04;
+  text-align: center;
+  text-transform: uppercase;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.page-topic {
+  padding-top: 80px;
+}
+
+.topic-detail-title {
+  margin-bottom: 20px;
+  font-size: 30px;
+}
+
+.topic-list,
+.reply-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.topic-card,
+.reply-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+.topic-card {
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.topic-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+}
+
+.topic-title {
+  margin: 0;
+  font-family: var(--font-title);
+  font-weight: 600;
+  font-size: 20px;
+  line-height: 1.08;
+  text-transform: uppercase;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.2);
+  overflow-wrap: anywhere;
+}
+
+.topic-reply-row,
+.topic-time,
+.reply-time {
+  margin: 0;
+  font-family: var(--font-ui);
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.8);
+  text-shadow: var(--soft-text-shadow);
+}
+
+.topic-reply-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.topic-reply-number {
+  font-family: var(--font-display);
+  font-size: 12px;
+}
+
+.topic-time {
+  font-size: 12px;
+  font-style: italic;
+}
+
+.reply-content {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.1;
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-shadow: var(--soft-text-shadow);
+}
+
+.reply-time {
+  font-size: 14px;
+  text-align: right;
+}
+
+.reply-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* "Đọc theo" and its dropdown, which hangs just under the pill's right
+   end over the first reply. */
+.sort-menu {
+  position: relative;
+}
+
+.sort-button img {
   width: 14px;
   height: 14px;
-  vertical-align: -1px;
 }
 
-.topic-reply-count {
-  font-size: 0.85rem;
-  font-style: italic;
-  color: var(--text-muted);
+.sort-options {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 7px;
+  z-index: 20;
+  width: 118px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.6);
+  border: 0.5px solid #fff;
+  border-radius: 9px;
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
-.topic-card .note-meta {
-  flex-shrink: 0;
-  text-align: right;
+.sort-options li + li {
+  border-top: 0.5px solid #fff;
+}
+
+.sort-option {
+  display: block;
+  width: 100%;
+  padding: 14px 10px;
+  background: none;
+  border: none;
+  text-align: left;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.1;
+  color: #9c1f09;
+  cursor: pointer;
+}
+
+.sort-option:hover,
+.sort-option:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.sort-option-active {
+  font-weight: 600;
+}
+
+/* "← 1/3 →" (see Pager). The arrow SVGs carry a 4px glow around their
+   22px circle. */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 20px;
+}
+
+.pager-btn {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.pager-btn img {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 30px;
+  height: 30px;
+  max-width: none;
+  pointer-events: none;
+}
+
+.pager-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pager-label {
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.8);
+  text-shadow: 0 0 4px rgba(255, 255, 255, 0.3);
+}
+
+@media (min-width: 601px) {
+  .page-confession {
+    max-width: 840px;
+    gap: 12px;
+  }
+
+  .page-title {
+    margin-bottom: 48px;
+    font-size: 52px;
+  }
+
+  .topic-detail-title {
+    margin-bottom: 20px;
+    font-size: 40px;
+  }
+
+  .pager-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .pager-btn img {
+    left: -5.1px;
+    top: -5.1px;
+    width: 38.2px;
+    height: 38.2px;
+  }
+
+  .pager-label {
+    font-size: 24px;
+  }
 }
 
 /* ── Quiz Gate ────────────────────────────────────────────── */
@@ -1278,7 +1497,7 @@ h1 {
 }
 
 .quiz-title {
-  font-family: 'Allura', cursive;
+  font-family: var(--font-title);
   font-size: 2.6rem;
   margin: 0 0 2px;
   text-align: center;
@@ -1369,7 +1588,7 @@ h1 {
   border: 2px solid var(--border-soft);
   border-radius: 12px;
   padding: 10px 14px;
-  font-family: 'Mali', cursive;
+  font-family: var(--font-ui);
   font-size: 0.95rem;
   color: var(--text-accent);
   cursor: pointer;
@@ -1404,7 +1623,7 @@ h1 {
   padding: 11px 14px;
   border: 2px solid var(--border-soft);
   border-radius: 12px;
-  font-family: 'Mali', cursive;
+  font-family: var(--font-ui);
   font-size: 1rem;
   color: #3a2e39;
   background: #f5faf8;
@@ -1444,7 +1663,7 @@ h1 {
   color: #fff;
   border: none;
   border-radius: 14px;
-  font-family: 'Mali', cursive;
+  font-family: var(--font-ui);
   font-size: 1.15rem;
   font-weight: 700;
   cursor: pointer;
@@ -1485,7 +1704,7 @@ h1 {
   border: none;
   border-radius: 14px;
   padding: 12px 36px;
-  font-family: 'Mali', cursive;
+  font-family: var(--font-ui);
   font-size: 1.1rem;
   font-weight: 700;
   cursor: pointer;
@@ -1562,7 +1781,7 @@ body.petting-mode-active * {
   border: 1.5px solid #a8e6cf;
   padding: 8px 18px;
   border-radius: 24px;
-  font-family: 'Mali', cursive;
+  font-family: var(--font-ui);
   font-size: 0.95rem;
   font-weight: 500;
   box-shadow: 0 8px 24px rgba(61, 122, 153, 0.18);
@@ -1693,7 +1912,7 @@ body.petting-mode-active * {
   pointer-events: none;
   z-index: 99997;
   user-select: none;
-  font-family: 'Mali', cursive;
+  font-family: var(--font-ui);
   font-size: 0.8rem;
   font-weight: 700;
   color: #d63031;
