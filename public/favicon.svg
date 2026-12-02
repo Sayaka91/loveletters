@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- SUPBO logo (team's black and white files, same artwork) on a square
-     canvas: black on light browser tabs, white on dark ones. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -200.15 570.08 570.08" xmlns:c2pa="http://c2pa.org/manifest">
+<!-- SUPBO logo (team's black and white files, same artwork) centered on a
+     square canvas with an 8% margin on every side, so it doesn't run into
+     the tab's edges: black on light browser tabs, white on dark ones. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-54.29 -254.44 678.67 678.67" xmlns:c2pa="http://c2pa.org/manifest">
   <style>
     path { fill: #000; }
     @media (prefers-color-scheme: dark) {
