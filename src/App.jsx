@@ -924,27 +924,8 @@ function AppHeader({ activePage, onNavigate }) {
   )
 }
 
-// How many topics one page of the topic list shows: the design fits 4
-// cards on a phone and 5 on desktop above the pager. Same breakpoint as
-// useMaxVisibleNotes.
-const TOPICS_PER_PAGE_MOBILE = 4
-const TOPICS_PER_PAGE_DESKTOP = 5
-
-function useIsMobile() {
-  const query = `(max-width: ${MOBILE_BREAKPOINT_PX}px)`
-  const [isMobile, setIsMobile] = useState(() => window.matchMedia(query).matches)
-
-  useEffect(() => {
-    const mql = window.matchMedia(query)
-    function handleChange() {
-      setIsMobile(mql.matches)
-    }
-    mql.addEventListener('change', handleChange)
-    return () => mql.removeEventListener('change', handleChange)
-  }, [query])
-
-  return isMobile
-}
+// How many topics one page of the topic list shows, on every screen size.
+const TOPICS_PER_PAGE = 5
 
 // "← 1/3 →" pager shared by the topic list and a topic's replies. Hidden
 // when everything fits on one page.
@@ -978,11 +959,11 @@ function Pager({ page, totalPages, onChange }) {
 }
 
 function TopicListView({ topics, error, onTopicClick, loaded, page, onPageChange }) {
-  const perPage = useIsMobile() ? TOPICS_PER_PAGE_MOBILE : TOPICS_PER_PAGE_DESKTOP
+  const perPage = TOPICS_PER_PAGE
   // Topics are few and seeded by hand (no create API), so the whole list
   // is already here from /api/topics — paging it client-side costs no
-  // extra requests. Clamped so a resize to fewer pages, or a topic removed
-  // between polls, never leaves an empty page on screen.
+  // extra requests. Clamped so a topic removed between polls never
+  // leaves an empty page on screen.
   const totalPages = Math.max(1, Math.ceil(topics.length / perPage))
   const currentPage = Math.min(page, totalPages)
   const pageTopics = topics.slice((currentPage - 1) * perPage, currentPage * perPage)
