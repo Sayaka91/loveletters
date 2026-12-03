@@ -28,8 +28,11 @@ export default async function handler(req, res) {
         allCorrect = false
         break
       }
-      const correct = String(q.correct_answer || '').trim()
-      const provided = userAnswer.trim()
+      // NFC so an answer typed as decomposed Vietnamese (base letter +
+      // combining marks, e.g. Unikey's "Unicode tổ hợp") matches the
+      // precomposed stored one it looks identical to. Same as server/index.js.
+      const correct = String(q.correct_answer || '').trim().normalize('NFC')
+      const provided = userAnswer.trim().normalize('NFC')
       if (provided !== correct) {
         allCorrect = false
         break

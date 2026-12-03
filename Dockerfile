@@ -14,6 +14,8 @@ COPY package.json ./
 RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist
 COPY server ./server
+# server/index.js shares the write limits with the Vercel functions.
+COPY api/_lib ./api/_lib
 
 EXPOSE 3000
 CMD ["node", "server/index.js"]

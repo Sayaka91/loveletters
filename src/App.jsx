@@ -1,6 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import arrowLeftIcon from './assets/theme/arrow-left.svg'
+import arrowRightIcon from './assets/theme/arrow-right.svg'
+import calendarIcon from './assets/theme/calendar.svg'
+import chatIcon from './assets/theme/chat.svg'
+import closeIcon from './assets/theme/close.svg'
+import eyeIcon from './assets/theme/eye.svg'
+import heartIcon from './assets/theme/heart.svg'
+import listIcon from './assets/theme/list.svg'
+import plusIcon from './assets/theme/plus.svg'
+import sortIcon from './assets/theme/sort.svg'
 
-const POLL_INTERVAL_MS = 5000
+// How often open screens check for new notes / replies, and for new reply
+// counts on the topic list (topics themselves are seeded by hand and barely
+// change). Every poll is a Vercel CDN request — 1M a month on the free plan —
+// and a cache miss is also a Function call plus a Supabase query, so these
+// trade a few seconds of freshness for staying within the plan. The API's
+// edge caches (s-maxage) must be at least as long as these, or every poll
+// from a tab misses the cache.
+const POLL_INTERVAL_MS = 10000
+const TOPICS_POLL_INTERVAL_MS = 30000
+// How many of the day's newest notes to download (the API caps it at 200):
+// the board shows at most MAX_VISIBLE_NOTES_DESKTOP, and the rest are
+// spares that take the place of notes hidden after reading. The day's total
+// comes with them, so the count and positions still cover every note.
+const NOTES_FETCH_LIMIT = 150
 // Picks up every image dropped into src/assets/photo/ automatically — add or
 // remove files there and the slideshow adjusts, no code change needed.
 const BG_IMAGES = Object.entries(
@@ -13,17 +36,6 @@ const BG_IMAGES = Object.entries(
 const MOBILE_BREAKPOINT_PX = 600
 const MAX_VISIBLE_NOTES_MOBILE = 30
 const MAX_VISIBLE_NOTES_DESKTOP = 99
-
-// Elapsed time from note creation to now, e.g. "5m", "1h", "1h30m".
-function formatElapsed(createdAtMs) {
-  if (!createdAtMs) return ''
-  const totalMinutes = Math.max(0, Math.floor((Date.now() - createdAtMs) / 60000))
-  const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
-  if (hours === 0) return `${minutes}m`
-  if (minutes === 0) return `${hours}h`
-  return `${hours}h${minutes}m`
-}
 
 // Local calendar-day key (YYYY-MM-DD) for a timestamp, used to group notes
 // by the day they were created on rather than a rolling time window.
@@ -95,15 +107,16 @@ function formatClockTime(createdAtMs) {
   return `${hh}:${mm}`
 }
 
-// Elapsed time for topics, phrased as "X trước" (e.g. "5m trước"), collapsing
-// to whole days ("2d trước") once a full day has passed so long-lived topics
-// don't show large hour counts like "72h54m trước".
+// Elapsed time for topics and replies in the design's Vietnamese units:
+// "14p trước", "3 giờ trước", "81 ngày trước" — only the largest unit, so
+// long-lived topics don't show counts like "72h54m trước".
 function formatTopicElapsed(createdAtMs) {
   if (!createdAtMs) return ''
   const totalMinutes = Math.max(0, Math.floor((Date.now() - createdAtMs) / 60000))
-  const days = Math.floor(totalMinutes / 1440)
-  if (days >= 1) return `${days}d trước`
-  return `${formatElapsed(createdAtMs)} trước`
+  if (totalMinutes < 60) return `${totalMinutes}p trước`
+  const hours = Math.floor(totalMinutes / 60)
+  if (hours < 24) return `${hours} giờ trước`
+  return `${Math.floor(hours / 24)} ngày trước`
 }
 
 // How many notes to scatter on screen at once — fewer on phones, where the
@@ -127,71 +140,6 @@ function useMaxVisibleNotes() {
   return maxVisible
 }
 
-// Monochrome shuffle icon — inherits `color` so it stays on-theme (blue/white)
-// instead of a multicolor emoji.
-function ShuffleIcon({ size = 18 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <polyline points="16 3 21 3 21 8" />
-      <line x1="4" y1="20" x2="21" y2="3" />
-      <polyline points="21 16 21 21 16 21" />
-      <line x1="15" y1="15" x2="21" y2="21" />
-      <line x1="4" y1="4" x2="9" y2="9" />
-    </svg>
-  )
-}
-
-// Soft rounded list icon, same visual language as ShuffleIcon.
-function ListIcon({ size = 18 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <line x1="4" y1="7" x2="20" y2="7" />
-      <line x1="4" y1="12" x2="16" y2="12" />
-      <line x1="4" y1="17" x2="12" y2="17" />
-    </svg>
-  )
-}
-
-// Open eye — notes are visible, click to hide them.
-function EyeIcon({ size = 18 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  )
-}
-
 // Eye with a slash — notes are hidden, click to show them again.
 function EyeOffIcon({ size = 18 }) {
   return (
@@ -209,32 +157,6 @@ function EyeOffIcon({ size = 18 }) {
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
       <circle cx="12" cy="12" r="3" />
       <line x1="3" y1="21" x2="21" y2="3" />
-    </svg>
-  )
-}
-
-// Same glyph as the .date-picker::-webkit-calendar-picker-indicator SVG
-// (index.css) — drawn as a real icon here so it can be centered with
-// ordinary flexbox instead of depending on how a given browser positions
-// that indicator pseudo-element once the date text next to it is hidden
-// (see the date-picker-icon-only overlay in NoteListView).
-function CalendarIcon({ size = 16 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="5" width="18" height="16" rx="2" />
-      <line x1="3" y1="10" x2="21" y2="10" />
-      <line x1="8" y1="3" x2="8" y2="7" />
-      <line x1="16" y1="3" x2="16" y2="7" />
     </svg>
   )
 }
@@ -538,13 +460,32 @@ function InteractionOverlay({ mode }) {
 // each time the caller advances `index` — driven by a click on the stage,
 // not a timer.
 function BackgroundSlideshow({ index }) {
+  // Only photos that have been on screen get their background set — the
+  // others would all download on load even at opacity 0, several MB per
+  // visitor out of Vercel's monthly transfer for photos most people never
+  // click through to. Seen ones keep theirs so they can fade out.
+  const [seen, setSeen] = useState(() => new Set([index]))
+  if (!seen.has(index)) setSeen(new Set(seen).add(index))
+
+  // Downloads and decodes the next photo ahead of the click that shows it:
+  // decoding these large photos mid cross-fade stalled frames for 50–80ms.
+  useEffect(() => {
+    if (BG_IMAGES.length < 2) return
+    const img = new Image()
+    img.src = BG_IMAGES[(index + 1) % BG_IMAGES.length]
+    img.decode?.().catch(() => {})
+  }, [index])
+
   return (
     <div className="bg-slideshow" aria-hidden="true">
       {BG_IMAGES.map((src, i) => (
         <div
           key={src}
           className="bg-slide"
-          style={{ backgroundImage: `url(${src})`, opacity: i === index ? 1 : 0 }}
+          style={{
+            backgroundImage: seen.has(i) || i === index ? `url(${src})` : undefined,
+            opacity: i === index ? 1 : 0
+          }}
         />
       ))}
     </div>
@@ -609,13 +550,15 @@ function NoteScatterCard({ note, index, total, onClick, leaving, rank }) {
   // the whole card inside a safety-margined box. A card whose center lands
   // near an edge simply hangs off it; .notes-stage clips the overflow
   // (`overflow: hidden`), so only the part still over the photo is shown.
-  const left = `calc(${(rLeft * 100).toFixed(2)}% - var(--card-w) / 2)`
-  const top = `calc(${(rTop * 100).toFixed(2)}% - var(--card-h) / 2)`
+  // Cards are as wide as the author's name, so they're centered with a
+  // translate (in .scatter-card's transform) rather than a known width.
+  const left = `${(rLeft * 100).toFixed(2)}%`
+  const top = `${(rTop * 100).toFixed(2)}%`
 
   return (
     <div
       className={'scatter-card' + (leaving ? ' scatter-card-leaving' : '')}
-      style={{ left, top, transform: `rotate(${rotate}deg)`, opacity, zIndex }}
+      style={{ left, top, '--rotate': `${rotate}deg`, opacity, zIndex }}
       onClick={(e) => {
         e.stopPropagation()
         onClick(note)
@@ -644,39 +587,390 @@ function NoteExpandOverlay({ note, onClose, closing }) {
   )
 }
 
+// Golden firework palette (warm white core → amber), sampled from the
+// concert reference.
+const FIREWORK_COLORS = ['#fff8e1', '#ffeeb0', '#ffe08a', '#ffd166', '#ffc23d', '#ffad1f']
+const FIREWORK_ROCKET_COUNT = 28
+const FIREWORK_ROCKET_FLIGHT = 0.75
+// Launches are spread over this window; the last one bursts at ~1.7s
+// (launch + flight) and its sparks fade by ~3s, so the show lasts ~3s.
+const FIREWORK_LAUNCH_WINDOW = 0.95
+const FIREWORK_SHOW_LENGTH = 3
+
+function pick(list) {
+  return list[Math.floor(Math.random() * list.length)]
+}
+
+// Rockets for one show: launch time (s), alternating bottom corners, and a
+// burst point as fractions of the area below the header (x of its width,
+// y of its height), kept to the upper part of it so the bursts cluster just
+// under the menu.
+function makeFireworkRockets() {
+  return Array.from({ length: FIREWORK_ROCKET_COUNT }, (_, i) => ({
+    at: (i / (FIREWORK_ROCKET_COUNT - 1)) * FIREWORK_LAUNCH_WINDOW,
+    side: i % 2 === 0 ? 'left' : 'right',
+    x: 0.12 + Math.random() * 0.76,
+    y: 0.08 + Math.random() * 0.4,
+    burst: false,
+  }))
+}
+
+// One-shot welcome fireworks: rockets shoot up from both bottom corners and
+// burst into golden streaks just under the header, drawn on a full-screen
+// canvas layered between the page and the header (so sparks pass behind the
+// header bar) — or over everything while
+// `overPopup` is set — which removes itself once the show is over. Skipped
+// entirely for users who prefer reduced motion.
+function Fireworks({ overPopup }) {
+  const canvasRef = useRef(null)
+  const [done, setDone] = useState(
+    () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  )
+
+  useEffect(() => {
+    if (done) return
+    const canvas = canvasRef.current
+    const ctx = canvas.getContext('2d')
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    let width = 0
+    let height = 0
+    // Top of the area the bursts aim for: the bottom of the header.
+    let headerBottom = 0
+    function resize() {
+      width = window.innerWidth
+      height = window.innerHeight
+      headerBottom = document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0
+      canvas.width = width * dpr
+      canvas.height = height * dpr
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    resize()
+    window.addEventListener('resize', resize)
+
+    const rockets = makeFireworkRockets()
+    // Sparks: burst streaks and rocket trail embers alike. Velocities are
+    // in px/s and decay exponentially (drag), so a burst spreads fast then
+    // hangs and droops under gravity, like the reference.
+    const sparks = []
+    const flashes = []
+    const DRAG = 2.4
+    const GRAVITY = 70
+
+    function burst(x, y) {
+      const radius = Math.min(width, height) * (0.24 + Math.random() * 0.09)
+      // All 28 bursts overlap within ~2s, so this is kept modest to bound
+      // the sparks alive at the peak (~28 × count) for slower phones.
+      const count = 80
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + Math.random() * 0.08
+        // sqrt-ish spread keeps a dense glowing core with long outer rays.
+        const speed = radius * DRAG * (0.25 + 0.75 * Math.sqrt(Math.random()))
+        sparks.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          life: 0,
+          maxLife: 0.9 + Math.random() * 0.4,
+          color: pick(FIREWORK_COLORS),
+          width: Math.random() < 0.5 ? 1.2 : 2,
+          streak: 0.05,
+        })
+      }
+      flashes.push({ x, y, radius: radius * 0.55, life: 0 })
+    }
+
+    // Show clock, advanced by the capped frame delta rather than wall time,
+    // so a backgrounded tab (rAF paused) resumes the show where it left off
+    // instead of bursting every pending rocket in one frame.
+    let t = 0
+    let last = null
+    let frame = requestAnimationFrame(tick)
+
+    function tick(now) {
+      if (last === null) last = now
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
+      t += dt
+
+      ctx.clearRect(0, 0, width, height)
+      ctx.globalCompositeOperation = 'lighter'
+
+      for (const r of rockets) {
+        if (r.burst || t < r.at) continue
+        const u = Math.min((t - r.at) / FIREWORK_ROCKET_FLIGHT, 1)
+        const eased = 1 - (1 - u) ** 2
+        const x0 = r.side === 'left' ? 0 : width
+        const x = x0 + (r.x * width - x0) * eased
+        const targetY = headerBottom + r.y * (height - headerBottom)
+        const y = height + (targetY - height) * eased
+        // Rocket head and a few short-lived embers trailing behind it.
+        ctx.fillStyle = '#fff3c4'
+        ctx.beginPath()
+        ctx.arc(x, y, 2.2, 0, Math.PI * 2)
+        ctx.fill()
+        for (let i = 0; i < 2; i++) {
+          sparks.push({
+            x,
+            y,
+            vx: (Math.random() - 0.5) * 40,
+            vy: 30 + Math.random() * 40,
+            life: 0,
+            maxLife: 0.25 + Math.random() * 0.25,
+            color: pick(FIREWORK_COLORS),
+            width: 1.2,
+            streak: 0,
+          })
+        }
+        if (u >= 1) {
+          r.burst = true
+          burst(x, y)
+        }
+      }
+
+      for (const f of flashes) {
+        f.life += dt
+        const alpha = Math.max(0, 1 - f.life / 0.35)
+        if (alpha === 0) continue
+        const glow = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.radius)
+        glow.addColorStop(0, `rgba(255, 244, 200, ${0.55 * alpha})`)
+        glow.addColorStop(1, 'rgba(255, 190, 60, 0)')
+        ctx.fillStyle = glow
+        ctx.beginPath()
+        ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2)
+        ctx.fill()
+      }
+
+      // Thousands of sparks are live at the peak, so instead of one stroke
+      // each, they're batched into one path per (color, width, alpha step)
+      // and each batch is stroked once.
+      const batches = new Map()
+      const decay = Math.exp(-DRAG * dt)
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i]
+        s.life += dt
+        if (s.life >= s.maxLife) {
+          sparks.splice(i, 1)
+          continue
+        }
+        s.vx *= decay
+        s.vy = s.vy * decay + GRAVITY * dt
+        s.x += s.vx * dt
+        s.y += s.vy * dt
+        const fade = 1 - s.life / s.maxLife
+        // Late in life, sparks flicker like the reference's glitter.
+        const alpha = fade * (fade < 0.5 && Math.random() < 0.3 ? 0.3 : 1)
+        const alphaStep = Math.ceil(alpha * 5)
+        const key = `${s.color}|${s.width}|${alphaStep}`
+        let path = batches.get(key)
+        if (!path) {
+          path = new Path2D()
+          batches.set(key, path)
+        }
+        path.moveTo(s.x, s.y)
+        path.lineTo(s.x - s.vx * s.streak - 0.1, s.y - s.vy * s.streak)
+      }
+      ctx.lineCap = 'round'
+      for (const [key, path] of batches) {
+        const [color, lineWidth, alphaStep] = key.split('|')
+        ctx.globalAlpha = alphaStep / 5
+        ctx.strokeStyle = color
+        ctx.lineWidth = lineWidth
+        ctx.stroke(path)
+      }
+      ctx.globalAlpha = 1
+
+      if (t < FIREWORK_SHOW_LENGTH || sparks.length > 0) {
+        frame = requestAnimationFrame(tick)
+      } else {
+        setDone(true)
+      }
+    }
+
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', resize)
+    }
+  }, [done])
+
+  if (done) return null
+  return (
+    <canvas
+      ref={canvasRef}
+      className={'fireworks' + (overPopup ? ' fireworks-over-popup' : '')}
+      aria-hidden="true"
+    />
+  )
+}
+
+// Concert Day 3 (local midnight); Day 4 is the day after.
+const CONCERT_DATE = new Date(2026, 11, 5)
+const DAY_MS = 24 * 60 * 60 * 1000
+
+// Whole calendar days from today to the concert: 0 on Day 3, -1 on Day 4.
+function daysUntilConcert(now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.round((CONCERT_DATE - today) / DAY_MS)
+}
+
+// Popup shown over the page on every visit until the concert is over (see
+// App), per the team's brief: "ARE YOU READY!!!!!!!" on top and "Cùng gửi
+// tới Bơ đôi lời nha!!!" at the bottom, with "CÒN <n> NGÀY" in the middle
+// before the concert and the day itself — "D3", "D4" — on the concert days
+// (Figma iPhone 21 / Desktop 12). Same wording on phones and desktops; only
+// the poster's shape and sizes differ (index.css). No programme name or
+// logo anywhere: the team uses its colours, not its branding.
+// Closes on the button, a backdrop click or Escape.
+function CountdownPopup({ days, onClose, onFirstInteraction }) {
+  // Lets App give the popup a history entry (so the phone back button closes
+  // it) on the user's first tap/key while it's shown — not on load: Chrome
+  // marks entries pushed without a user gesture as skippable, so back would
+  // jump past it and leave the site. pointerup (not pointerdown) because
+  // that's where a touch counts as a gesture. Registered here, so it only
+  // runs while the popup is actually on screen (e.g. not behind the quiz).
+  useEffect(() => {
+    window.addEventListener('pointerup', onFirstInteraction, true)
+    window.addEventListener('keydown', onFirstInteraction, true)
+    return () => {
+      window.removeEventListener('pointerup', onFirstInteraction, true)
+      window.removeEventListener('keydown', onFirstInteraction, true)
+    }
+  }, [onFirstInteraction])
+
+  useEffect(() => {
+    function handleKey(e) {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  // Focus the dialog itself on open, so keyboard/screen-reader users land in
+  // it — not the × button: focused on page load (no click yet), browsers
+  // treat that as keyboard focus and draw their focus ring around it. Tab
+  // still reaches the button next, with its own ring (see index.css).
+  const dialogRef = useRef(null)
+  useEffect(() => {
+    dialogRef.current?.focus()
+  }, [])
+
+  const isConcertDay = days <= 0
+  // Day 3 is CONCERT_DATE itself (days === 0), Day 4 the day after.
+  const concertDayLabel = `D${3 - days}`
+  return (
+    <div className="countdown-overlay" onClick={onClose}>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="countdown-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={isConcertDay ? `Hôm nay là concert ${concertDayLabel}` : `Còn ${days} ngày đến concert`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="countdown-poster">
+          <button type="button" className="countdown-close" onClick={onClose} aria-label="Đóng">
+            <img src={closeIcon} alt="" />
+          </button>
+          <p className="countdown-title">
+            <span>are you</span>
+            <span>ready!!!!!!!</span>
+          </p>
+          <div className="countdown-main">
+            {isConcertDay ? (
+              <span className="countdown-big">{concertDayLabel}</span>
+            ) : (
+              <>
+                <span className="countdown-word countdown-word-left">Còn</span>
+                <span className="countdown-big">{days}</span>
+                <span className="countdown-word">Ngày</span>
+              </>
+            )}
+          </div>
+          <p className="countdown-caption">
+            <span>Cùng gửi tới Bơ đôi lời nha!!!</span>
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // Add more entries here to expose new pages as options next to the brand title.
 const NAV_ITEMS = [{ key: 'confession', label: 'Góc tâm sự' }]
 
 function AppHeader({ activePage, onNavigate }) {
   return (
     <header className="app-header">
-      <div className="app-header-inner">
-        <button type="button" className="brand-button" onClick={() => onNavigate('notes')}>
-          <span className="brand-title">Súp Bơ</span>
-        </button>
-        <nav className="nav-options">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.key}
-              className={'nav-item' + (item.key === activePage ? ' nav-item-active' : '')}
-              onClick={() => onNavigate(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
+      <div className="app-header-bar">
+        <div className="app-header-inner">
+          <button type="button" className="brand-button" onClick={() => onNavigate('notes')} aria-label="Súp Bơ – trang chủ">
+            <span className="brand-title">supbo</span>
+          </button>
+          <nav className="nav-options">
+            {NAV_ITEMS.map((item) => (
+              <button
+                key={item.key}
+                className={'nav-item' + (item.key === activePage ? ' nav-item-active' : '')}
+                onClick={() => onNavigate(item.key)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        </div>
       </div>
     </header>
   )
 }
 
-function TopicListView({ topics, error, onTopicClick, onBack, loaded }) {
+// How many topics one page of the topic list shows, on every screen size.
+const TOPICS_PER_PAGE = 5
+
+// "← 1/3 →" pager shared by the topic list and a topic's replies. Hidden
+// when everything fits on one page.
+function Pager({ page, totalPages, onChange }) {
+  if (totalPages <= 1) return null
   return (
-    <div className="page">
-      <button className="back-link" onClick={onBack} aria-label="Quay lại">
-        ←
+    <div className="pager">
+      <button
+        type="button"
+        className="pager-btn"
+        onClick={() => onChange(page - 1)}
+        disabled={page <= 1}
+        aria-label="Trang trước"
+      >
+        <img src={arrowLeftIcon} alt="" />
       </button>
-      <h1>Góc tâm sự</h1>
+      <span className="pager-label">
+        {page}/{totalPages}
+      </span>
+      <button
+        type="button"
+        className="pager-btn"
+        onClick={() => onChange(page + 1)}
+        disabled={page >= totalPages}
+        aria-label="Trang sau"
+      >
+        <img src={arrowRightIcon} alt="" />
+      </button>
+    </div>
+  )
+}
+
+function TopicListView({ topics, error, onTopicClick, loaded, page, onPageChange }) {
+  const perPage = TOPICS_PER_PAGE
+  // Topics are few and seeded by hand (no create API), so the whole list
+  // is already here from /api/topics — paging it client-side costs no
+  // extra requests. Clamped so a topic removed between polls never
+  // leaves an empty page on screen.
+  const totalPages = Math.max(1, Math.ceil(topics.length / perPage))
+  const currentPage = Math.min(page, totalPages)
+  const pageTopics = topics.slice((currentPage - 1) * perPage, currentPage * perPage)
+
+  return (
+    <div className="page page-confession">
+      <h1 className="page-title">Góc tâm sự</h1>
 
       {error && <p className="error">{error}</p>}
 
@@ -684,48 +978,101 @@ function TopicListView({ topics, error, onTopicClick, onBack, loaded }) {
       {loaded && topics.length === 0 && !error && <p className="empty-state">Chưa có chủ đề nào.</p>}
 
       <ul className="topic-list">
-        {topics.map((topic) => (
-          <li key={topic.id} className="topic-card" onClick={() => onTopicClick(topic)}>
+        {pageTopics.map((topic) => (
+          <li key={topic.id} className="glass-card topic-card" onClick={() => onTopicClick(topic)}>
             <p className="topic-title">{topic.title}</p>
-            <div className="topic-meta-row">
-              <span className="topic-reply-count">{topic.replyCount} tình iu gửi đến bạn học Nguyễn Mạnh Cường</span>
-              <span className="note-meta">{formatTopicElapsed(topic.createdAt)}</span>
-            </div>
+            <p className="topic-reply-row">
+              <span className="topic-reply-number">{topic.replyCount}</span>
+              <span>Tình iu gửi đến bạn học Nguyễn Mạnh Cường</span>
+            </p>
+            {/* The design says "Update …", but the API only knows when a
+                topic was created, so that's what this tells. */}
+            <p className="topic-time">Tạo {formatTopicElapsed(topic.createdAt)}</p>
           </li>
         ))}
       </ul>
+
+      <Pager
+        page={currentPage}
+        totalPages={totalPages}
+        onChange={(newPage) => {
+          onPageChange(newPage)
+          window.scrollTo(0, 0)
+        }}
+      />
     </div>
   )
 }
 
-// Clamps reply text to 2 lines with a "Xem thêm" toggle, only shown when the
-// text actually overflows those 2 lines.
 function ReplyItem({ reply }) {
-  const [expanded, setExpanded] = useState(false)
-  const [isTruncated, setIsTruncated] = useState(false)
-  const contentRef = useRef(null)
+  return (
+    <li className="glass-card reply-card">
+      <p className="reply-content">{reply.content}</p>
+      <p className="reply-time">{formatTopicElapsed(reply.createdAt)}</p>
+    </li>
+  )
+}
+
+const REPLY_ORDERS = [
+  { key: 'desc', label: 'Mới nhất' },
+  { key: 'asc', label: 'Sớm nhất' }
+]
+
+// "Đọc theo" pill with its dropdown of reply orders. Closes on a pick, a
+// tap anywhere else or Escape.
+function SortMenu({ order, onChange }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
 
   useEffect(() => {
-    if (expanded) return
-    const el = contentRef.current
-    if (el) setIsTruncated(el.scrollHeight > el.clientHeight + 1)
-  }, [reply.content, expanded])
+    if (!open) return
+    function handlePointerDown(e) {
+      if (!ref.current?.contains(e.target)) setOpen(false)
+    }
+    function handleKey(e) {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('pointerdown', handlePointerDown)
+    window.addEventListener('keydown', handleKey)
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown)
+      window.removeEventListener('keydown', handleKey)
+    }
+  }, [open])
 
   return (
-    <li className="note-card">
-      <p
-        ref={contentRef}
-        className={'note-content reply-content' + (expanded ? '' : ' note-content-clamped')}
+    <div className="sort-menu" ref={ref}>
+      <button
+        type="button"
+        className="glass-pill sort-button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
       >
-        {reply.content}
-      </p>
-      {(isTruncated || expanded) && (
-        <button type="button" className="see-more-btn" onClick={() => setExpanded((e) => !e)}>
-          {expanded ? 'Ẩn' : 'Xem thêm'}
-        </button>
+        <img src={sortIcon} alt="" />
+        Đọc theo
+      </button>
+      {open && (
+        <ul className="sort-options" role="listbox" aria-label="Thứ tự đọc">
+          {REPLY_ORDERS.map((option) => (
+            <li key={option.key}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={option.key === order}
+                className={'sort-option' + (option.key === order ? ' sort-option-active' : '')}
+                onClick={() => {
+                  setOpen(false)
+                  onChange(option.key)
+                }}
+              >
+                {option.label}
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
-      <p className="note-meta">{formatTopicElapsed(reply.createdAt)}</p>
-    </li>
+    </div>
   )
 }
 
@@ -734,10 +1081,11 @@ function TopicDetailView({
   replies,
   page,
   totalPages,
+  order,
   error,
-  onBack,
   onAddClick,
   onPageChange,
+  onOrderChange,
   loaded
 }) {
   function goToPage(newPage) {
@@ -748,40 +1096,29 @@ function TopicDetailView({
   }
 
   return (
-    <div className="page">
-      <button className="back-link" onClick={onBack} aria-label="Quay lại">
-        ←
-      </button>
-      <h1 className="topic-detail-title">{topic.title}</h1>
-      <p className="subtitle">Tạo {formatTopicElapsed(topic.createdAt)}</p>
+    <div className="page page-confession page-topic">
+      <h1 className="page-title topic-detail-title">{topic.title}</h1>
+
+      <div className="reply-toolbar">
+        <SortMenu order={order} onChange={onOrderChange} />
+      </div>
 
       {error && <p className="error">{error}</p>}
 
       {!loaded && !error && <p className="empty-state">Đang tải...</p>}
       {loaded && replies.length === 0 && !error && <p className="empty-state">Chưa có câu trả lời nào.</p>}
 
-      <ul className="note-list">
+      <ul className="reply-list">
         {replies.map((reply) => (
           <ReplyItem key={reply.id} reply={reply} />
         ))}
       </ul>
 
-      {totalPages > 1 && (
-        <div className="pagination">
-          <button type="button" onClick={() => goToPage(page - 1)} disabled={page <= 1}>
-            ← Trước
-          </button>
-          <span>
-            Trang {page}/{totalPages}
-          </span>
-          <button type="button" onClick={() => goToPage(page + 1)} disabled={page >= totalPages}>
-            Sau →
-          </button>
-        </div>
-      )}
+      <Pager page={page} totalPages={totalPages} onChange={goToPage} />
 
+      {/* Not in the design, but it's the only way to reply. */}
       <button className="fab" onClick={onAddClick} aria-label="Trả lời" title="Trả lời">
-        +
+        <img src={plusIcon} alt="" />
       </button>
     </div>
   )
@@ -847,17 +1184,28 @@ function ReplyCreateView({ topic, onCancel, onCreated }) {
 
 // Owns its own list/detail/create navigation so App() only needs to mount it
 // for the 'confession' page, same as NoteListView owns scatter/list toggling.
-function ConfessionPage({ onBack, pushScreen }) {
+function ConfessionPage({ pushScreen }) {
   const [view, setView] = useState('list')
   const [topics, setTopics] = useState([])
   const [topicsLoaded, setTopicsLoaded] = useState(false)
   const [error, setError] = useState('')
   const [selectedTopic, setSelectedTopic] = useState(null)
+  // Kept here, not in TopicListView, so coming back from a topic returns to
+  // the page of the list it was opened from.
+  const [topicsPage, setTopicsPage] = useState(1)
   const [replies, setReplies] = useState([])
   const [repliesLoaded, setRepliesLoaded] = useState(false)
   const [repliesError, setRepliesError] = useState('')
   const [repliesPage, setRepliesPage] = useState(1)
   const [repliesTotalPages, setRepliesTotalPages] = useState(1)
+  // 'desc' (newest first, shown by default) or 'asc' (oldest first, the
+  // API's default when no order is sent) — the "Đọc theo" menu.
+  const [repliesOrder, setRepliesOrder] = useState('desc')
+  // Bumped on every loadReplies call; a response only applies if no newer
+  // call started since. Otherwise a slow answer for the previous topic, or
+  // an in-flight poll of the page just left, lands after the newer one and
+  // shows the wrong topic's replies or snaps the page back.
+  const repliesRequestRef = useRef(0)
 
   const loadTopics = useCallback(async () => {
     try {
@@ -872,42 +1220,50 @@ function ConfessionPage({ onBack, pushScreen }) {
     }
   }, [])
 
-  const loadReplies = useCallback(async (topicId, page) => {
+  const loadReplies = useCallback(async (topicId, page, order) => {
+    const requestId = ++repliesRequestRef.current
+    const isLatest = () => repliesRequestRef.current === requestId
     try {
-      const res = await fetch(`/api/topics/${topicId}/replies?page=${page}`)
+      const res = await fetch(`/api/topics/${topicId}/replies?${new URLSearchParams({ page, order })}`)
       if (!res.ok) throw new Error('HTTP ' + res.status)
       const data = await res.json()
+      if (!isLatest()) return
       setReplies(data.replies)
       setRepliesPage(data.page)
       setRepliesTotalPages(data.totalPages)
       setRepliesError('')
     } catch (err) {
-      setRepliesError('Không tải được câu trả lời: ' + err.message)
+      if (isLatest()) setRepliesError('Không tải được câu trả lời: ' + err.message)
     } finally {
-      setRepliesLoaded(true)
+      if (isLatest()) setRepliesLoaded(true)
     }
   }, [])
 
   useEffect(() => {
     loadTopics()
     if (view !== 'list') return
-    const interval = setInterval(whenActive(loadTopics), POLL_INTERVAL_MS)
+    const interval = setInterval(whenActive(loadTopics), TOPICS_POLL_INTERVAL_MS)
     return () => clearInterval(interval)
   }, [loadTopics, view])
 
   useEffect(() => {
     if (view !== 'detail' || !selectedTopic) return
-    loadReplies(selectedTopic.id, repliesPage)
+    loadReplies(selectedTopic.id, repliesPage, repliesOrder)
     const interval = setInterval(
-      whenActive(() => loadReplies(selectedTopic.id, repliesPage)),
+      whenActive(() => loadReplies(selectedTopic.id, repliesPage, repliesOrder)),
       POLL_INTERVAL_MS
     )
     return () => clearInterval(interval)
-  }, [loadReplies, view, selectedTopic, repliesPage])
+  }, [loadReplies, view, selectedTopic, repliesPage, repliesOrder])
 
   function openTopic(topic) {
     pushScreen(() => setView('list'))
     setSelectedTopic(topic)
+    // Clear the previously opened topic's replies (and its pager) so they
+    // don't show under this topic's title while its own load is in flight.
+    setReplies([])
+    setRepliesTotalPages(1)
+    setRepliesError('')
     setRepliesPage(1)
     setRepliesLoaded(false)
     setView('detail')
@@ -920,14 +1276,23 @@ function ConfessionPage({ onBack, pushScreen }) {
         replies={replies}
         page={repliesPage}
         totalPages={repliesTotalPages}
+        order={repliesOrder}
         error={repliesError}
         loaded={repliesLoaded}
-        onBack={() => window.history.back()}
         onAddClick={() => {
           pushScreen(() => setView('detail'))
           setView('create-reply')
         }}
         onPageChange={setRepliesPage}
+        onOrderChange={(order) => {
+          if (order === repliesOrder) return
+          // The current page's number means something else in the other
+          // order, so start again from its first page.
+          setRepliesOrder(order)
+          setRepliesPage(1)
+          setReplies([])
+          setRepliesLoaded(false)
+        }}
       />
     )
   }
@@ -938,10 +1303,15 @@ function ConfessionPage({ onBack, pushScreen }) {
         topic={selectedTopic}
         onCancel={() => window.history.back()}
         onCreated={async () => {
-          // A new reply always lands on the last page (replies are ordered
-          // oldest-first) — request a page far beyond what's known and let
-          // the API clamp it down to the real last page.
-          await loadReplies(selectedTopic.id, Number.MAX_SAFE_INTEGER)
+          // Show the new reply: newest-first it's at the top of page 1;
+          // oldest-first it lands on the last page — request a page far
+          // beyond what's known and let the API clamp it to the real last
+          // page.
+          await loadReplies(
+            selectedTopic.id,
+            repliesOrder === 'desc' ? 1 : Number.MAX_SAFE_INTEGER,
+            repliesOrder
+          )
           window.history.back()
         }}
       />
@@ -953,14 +1323,16 @@ function ConfessionPage({ onBack, pushScreen }) {
       topics={topics}
       error={error}
       onTopicClick={openTopic}
-      onBack={onBack}
       loaded={topicsLoaded}
+      page={topicsPage}
+      onPageChange={setTopicsPage}
     />
   )
 }
 
 function NoteListView({
   notes,
+  total,
   error,
   onAddClick,
   loaded,
@@ -1017,9 +1389,9 @@ function NoteListView({
       const isRow = getComputedStyle(header).flexDirection === 'row'
       let availableWidth = headerWidth
       if (isRow) {
-        // Side by side with the subtitle (desktop/tablet) — only the
-        // leftover width after it (and the row's own gap) is actually
-        // available to the actions row.
+        // Side by side with a subtitle, if the header has one (the concert
+        // theme moved it into the app header) — only the leftover width
+        // after it (and the row's own gap) is available to the actions row.
         const subtitle = header.querySelector('.subtitle')
         const headerGap = parseFloat(getComputedStyle(header).columnGap) || 0
         availableWidth -= (subtitle ? subtitle.getBoundingClientRect().width : 0) + headerGap
@@ -1042,19 +1414,33 @@ function NoteListView({
     return () => observer.disconnect()
   }, [dateIconOnly])
 
-  const todaysNotes = notes.filter((note) => formatDateKey(note.createdAt) === selectedDate)
-  const dateNoteCount = todaysNotes.length
-  const visibleNotes = todaysNotes.filter((note) => !readNoteIds.has(note.id)).slice(0, maxVisibleNotes)
+  // Memoized: with thousands of notes in a day, filtering and ranking them
+  // on every unrelated re-render (overlay open/close, view toggle, …) adds
+  // up; these only change when the notes or the day do.
+  const todaysNotes = useMemo(
+    () => notes.filter((note) => formatDateKey(note.createdAt) === selectedDate),
+    [notes, selectedDate]
+  )
+  // The API sends only the newest notes (NOTES_FETCH_LIMIT) plus the day's
+  // total, so count from the total.
+  const dateNoteCount = Math.max(total, todaysNotes.length)
+  const visibleNotes = useMemo(
+    () => todaysNotes.filter((note) => !readNoteIds.has(note.id)).slice(0, maxVisibleNotes),
+    [todaysNotes, readNoteIds, maxVisibleNotes]
+  )
 
   // Each note's scatter position is keyed off its rank here, oldest-first
   // among *all* of today's notes (not just the currently-visible ones) —
   // so hiding a note doesn't reshuffle where the others sit, and a brand
   // new note (always the newest) only ever gets appended a rank, instead
   // of bumping every existing note's rank/position up by one the way
-  // sorting newest-first would.
-  const rankById = new Map(
-    [...todaysNotes].sort((a, b) => a.createdAt - b.createdAt).map((note, i) => [note.id, i])
-  )
+  // sorting newest-first would. Only the newest notes are loaded, so a
+  // note's rank counts back from the day's total: the newest is total - 1.
+  const rankById = useMemo(() => {
+    const newestFirst = [...todaysNotes].sort((a, b) => b.createdAt - a.createdAt)
+    const last = Math.max(total, newestFirst.length) - 1
+    return new Map(newestFirst.map((note, i) => [note.id, last - i]))
+  }, [todaysNotes, total])
 
   // Plays the overlay's fade-out and the scatter card's shrink-out at the
   // same time, then hides the note for the rest of this browser session
@@ -1081,9 +1467,14 @@ function NoteListView({
 
   return (
     <div className="page page-list">
-      <InteractionOverlay mode={interactionMode} />
+      {/* Pet/pinch modes temporarily disabled for the concert theme.
+      <InteractionOverlay mode={interactionMode} /> */}
+      <p className="list-heading">
+        Hãy gửi tới anh tài 14 casper
+        <br />
+        một lời yêu thương nhé
+      </p>
       <div className="list-header">
-        <p className="subtitle">Mỗi ngày một lời yêu &lt;3</p>
         <div className="list-header-actions" ref={actionsRef}>
           <div className={'date-picker-wrap' + (dateIconOnly ? ' date-picker-icon-only' : '')}>
             <input
@@ -1096,42 +1487,59 @@ function NoteListView({
             />
             {dateIconOnly && (
               <span className="date-picker-icon-overlay">
-                <CalendarIcon />
+                <img src={calendarIcon} alt="" />
               </span>
             )}
           </div>
-          <button
-            className={'all-btn' + (interactionMode === 'pet' ? ' all-btn-active' : '')}
-            onClick={() => setInteractionMode((m) => (m === 'pet' ? null : 'pet'))}
-            aria-label={interactionMode === 'pet' ? 'Tắt chế độ xoa đầu' : 'Bật chế độ xoa đầu 🫳'}
-            title={interactionMode === 'pet' ? 'Tắt chế độ xoa đầu' : 'Bật chế độ xoa đầu 🫳'}
-          >
-            <HandPetIcon size={20} />
-          </button>
-          <button
-            className={'all-btn' + (interactionMode === 'pinch' ? ' all-btn-active-pinch' : '')}
-            onClick={() => setInteractionMode((m) => (m === 'pinch' ? null : 'pinch'))}
-            aria-label={interactionMode === 'pinch' ? 'Tắt chế độ véo má' : 'Bật chế độ véo má 🤏'}
-            title={interactionMode === 'pinch' ? 'Tắt chế độ véo má' : 'Bật chế độ véo má 🤏'}
-          >
-            <HandPinchIcon size={20} />
-          </button>
-          <button
-            className="all-btn"
-            onClick={() => setNotesHidden((hidden) => !hidden)}
-            aria-label={notesHidden ? 'Hiện note' : 'Ẩn note'}
-            title={notesHidden ? 'Hiện note' : 'Ẩn note'}
-          >
-            {notesHidden ? <EyeOffIcon /> : <EyeIcon />}
-          </button>
-          <button
-            className="all-btn"
-            onClick={() => setDisplayMode((mode) => (mode === 'scatter' ? 'list' : 'scatter'))}
-            aria-label={displayMode === 'scatter' ? 'Xem dạng danh sách' : 'Xem ngẫu nhiên'}
-            title={displayMode === 'scatter' ? 'Xem dạng danh sách' : 'Xem ngẫu nhiên'}
-          >
-            {displayMode === 'scatter' ? <ListIcon /> : <ShuffleIcon />}
-          </button>
+          {/* Grouped so the date pill sits at the left and these at the right
+              (space-between) while staying two children for the width check
+              above. */}
+          <div className="list-header-buttons">
+            {/* Pet/pinch buttons temporarily disabled for the concert theme.
+            <button
+              className={'all-btn' + (interactionMode === 'pet' ? ' all-btn-active' : '')}
+              onClick={() => setInteractionMode((m) => (m === 'pet' ? null : 'pet'))}
+              aria-label={interactionMode === 'pet' ? 'Tắt chế độ xoa đầu' : 'Bật chế độ xoa đầu 🫳'}
+              title={interactionMode === 'pet' ? 'Tắt chế độ xoa đầu' : 'Bật chế độ xoa đầu 🫳'}
+            >
+              <HandPetIcon size={20} />
+            </button>
+            <button
+              className={'all-btn' + (interactionMode === 'pinch' ? ' all-btn-active-pinch' : '')}
+              onClick={() => setInteractionMode((m) => (m === 'pinch' ? null : 'pinch'))}
+              aria-label={interactionMode === 'pinch' ? 'Tắt chế độ véo má' : 'Bật chế độ véo má 🤏'}
+              title={interactionMode === 'pinch' ? 'Tắt chế độ véo má' : 'Bật chế độ véo má 🤏'}
+            >
+              <HandPinchIcon size={20} />
+            </button>
+            */}
+            <button
+              className="all-btn"
+              onClick={() => setNotesHidden((hidden) => !hidden)}
+              aria-label={notesHidden ? 'Hiện note' : 'Ẩn note'}
+              title={notesHidden ? 'Hiện note' : 'Ẩn note'}
+            >
+              {/* The design's icons come with their own ring and glow; the
+                  toggled-state glyphs get the same ring from CSS. */}
+              {notesHidden ? (
+                <span className="all-btn-ring">
+                  <EyeOffIcon size={16} />
+                </span>
+              ) : (
+                <img className="all-btn-img" src={eyeIcon} alt="" />
+              )}
+            </button>
+            <button
+              className="all-btn"
+              onClick={() => setDisplayMode((mode) => (mode === 'scatter' ? 'list' : 'scatter'))}
+              aria-label={displayMode === 'scatter' ? 'Xem dạng danh sách' : 'Xem ngẫu nhiên'}
+              title={displayMode === 'scatter' ? 'Xem dạng danh sách' : 'Xem ngẫu nhiên'}
+            >
+              {/* Shows the view you'd switch to: lines for the list, a
+                  speech bubble for the name tags (Figma iPhone 25). */}
+              <img className="all-btn-img" src={displayMode === 'scatter' ? listIcon : chatIcon} alt="" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1154,60 +1562,52 @@ function NoteListView({
             ))}
           </div>
         ) : (
-          <ul className="note-list note-list-scroll">
+          <ul className="note-list-scroll" onClick={(e) => e.stopPropagation()}>
             {visibleNotes.map((note) => (
-              <NoteListItem key={note.id} note={note} />
+              <NoteListItem key={note.id} note={note} onClick={setExpandedNote} leaving={note.id === leavingId} />
             ))}
           </ul>
         )}
       </div>
 
-      <p className="love-count-text">
-        Hôm nay có <span className="love-count-number">{dateNoteCount}</span> tình iu gửi đến bạn học Nguyễn Mạnh Cường
-      </p>
+      {/* The count with the add button: stacked on phones, side by side on
+          desktop (index.css). */}
+      <div className="list-footer">
+        {/* Only once the day has loaded: while switching days the list is
+            empty, and "0" would flash before the real count. */}
+        {loaded ? (
+          <p className="love-count-text">
+            Hôm nay có <span className="love-count-number">{dateNoteCount}</span> lời thương gửi tới Bạn học Mạnh
+            Bơ <img className="love-count-heart" src={heartIcon} alt="" />
+          </p>
+        ) : (
+          !error && <p className="love-count-text">Đang tải...</p>
+        )}
 
-      {!loaded && !error && <p className="empty-state">Đang tải...</p>}
+        {/* In the page flow under the count, where the design puts it, rather
+            than pinned to the corner like the reply button. */}
+        <button className="fab fab-inline" onClick={onAddClick} aria-label="Thêm note" title="Thêm note">
+          <img src={plusIcon} alt="" />
+        </button>
+      </div>
 
       {expandedNote && (
         <NoteExpandOverlay note={expandedNote} onClose={closeExpandedNote} closing={overlayClosing} />
       )}
-
-      <button className="fab" onClick={onAddClick} aria-label="Thêm note" title="Thêm note">
-        +
-      </button>
     </div>
   )
 }
 
-// Clamps note text to 2 lines with a "Xem thêm"/"Ẩn" toggle, only shown when
-// the text actually overflows those 2 lines. Mirrors ReplyItem's pattern.
-function NoteListItem({ note }) {
-  const [expanded, setExpanded] = useState(false)
-  const [isTruncated, setIsTruncated] = useState(false)
-  const contentRef = useRef(null)
-
-  useEffect(() => {
-    if (expanded) return
-    const el = contentRef.current
-    if (el) setIsTruncated(el.scrollHeight > el.clientHeight + 1)
-  }, [note.content, expanded])
-
+// A note in list mode (Figma iPhone 25 / Desktop 11): a frosted card with
+// the author and the start of the message. Tapping it opens the full note,
+// and closing that hides it like a name tag in scatter mode.
+function NoteListItem({ note, onClick, leaving }) {
   return (
-    <li className="note-card">
-      <p
-        ref={contentRef}
-        className={'note-content note-content-list' + (expanded ? '' : ' note-content-clamped')}
-      >
-        {note.content}
-      </p>
-      {(isTruncated || expanded) && (
-        <button type="button" className="see-more-btn" onClick={() => setExpanded((e) => !e)}>
-          {expanded ? 'Ẩn' : 'Xem thêm'}
-        </button>
-      )}
-      <p className="note-meta">
-        — {note.author} · {formatElapsed(note.createdAt)}
-      </p>
+    <li className={'glass-card note-list-card' + (leaving ? ' note-list-card-leaving' : '')}>
+      <button type="button" className="note-list-card-button" onClick={() => onClick(note)}>
+        <span className="note-list-author">{note.author}</span>
+        <span className="note-list-content">{note.content}</span>
+      </button>
     </li>
   )
 }
@@ -1523,6 +1923,9 @@ export default function App() {
   const notesRef = useRef(notes)
   notesRef.current = notes
   const [notesLoaded, setNotesLoaded] = useState(false)
+  // How many notes the selected day has in all; `notes` holds only the
+  // newest NOTES_FETCH_LIMIT of them.
+  const [notesTotal, setNotesTotal] = useState(0)
   // Lives here rather than in NoteListView so loadNotes can fetch only the
   // day being viewed instead of every note ever written.
   const [selectedDate, setSelectedDate] = useState(() => formatDateKey(Date.now()))
@@ -1548,6 +1951,36 @@ export default function App() {
   // home screen, so an unhandled back there falls through and actually
   // exits, which is correct.
   const backStackRef = useRef([])
+  // popstate events to let pass without popping a screen: the ones caused
+  // by our own history.go() when handleNavigate unwinds several screens at
+  // once (it has already run the right handler itself).
+  const skipPopsRef = useRef(0)
+  // Where in backStackRef the confession page's own entry sits (screens
+  // opened before it, e.g. the note form, can be under it).
+  const confessionEntryRef = useRef(0)
+  const [countdownDays] = useState(() => daysUntilConcert())
+  // Shown through the last concert day (Day 4 is one day after Day 3).
+  const [countdownOpen, setCountdownOpen] = useState(countdownDays >= -1)
+  // The popup's back-stack handler once its history entry is pushed, and a
+  // flag set once a close is under way (so a double click/Escape doesn't go
+  // back twice, which would leave the site).
+  const countdownBackRef = useRef(null)
+  const countdownClosingRef = useRef(false)
+  // When the popup has its own history entry on top, closing it (×, Escape,
+  // backdrop) goes back one entry and the popstate handler hides it, so the
+  // phone back button also closes it instead of exiting. Otherwise (no entry
+  // yet, see the effect below) it just hides.
+  const closeCountdown = useCallback(() => {
+    if (countdownClosingRef.current) return
+    countdownClosingRef.current = true
+    const stack = backStackRef.current
+    if (countdownBackRef.current && stack[stack.length - 1] === countdownBackRef.current) {
+      window.history.back()
+    } else {
+      backStackRef.current = stack.filter((fn) => fn !== countdownBackRef.current)
+      setCountdownOpen(false)
+    }
+  }, [])
 
   function pushScreen(onBack) {
     window.history.pushState({ appNav: true }, '')
@@ -1556,6 +1989,10 @@ export default function App() {
 
   useEffect(() => {
     function handlePopState() {
+      if (skipPopsRef.current > 0) {
+        skipPopsRef.current -= 1
+        return
+      }
       const onBack = backStackRef.current.pop()
       if (onBack) onBack()
     }
@@ -1563,61 +2000,18 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
-  const loadNotes = useCallback(async () => {
-    const date = selectedDate
-    const { from, to } = dayRange(date)
-    // Switched to another day while this was in flight — drop the result
-    // rather than overwrite (or mark loaded) that day's notes with this one's.
-    const isCurrent = () => selectedDateRef.current === date
-    try {
-      const res = await fetch(`/api/notes?${new URLSearchParams({ from, to })}`)
-      if (!res.ok) throw new Error('HTTP ' + res.status)
-      const data = await res.json()
-      if (!isCurrent()) return
-      const fetchedIds = new Set(data.map((note) => note.id))
-      postedNotesRef.current = postedNotesRef.current.filter((note) => !fetchedIds.has(note.id))
-      const fromMs = Date.parse(from)
-      const toMs = Date.parse(to)
-      const missing = postedNotesRef.current.filter((note) => note.createdAt >= fromMs && note.createdAt < toMs)
-      setNotes(missing.length ? [...missing, ...data].sort((a, b) => b.createdAt - a.createdAt) : data)
-      setError('')
-    } catch (err) {
-      if (isCurrent()) setError('Không tải được note: ' + err.message)
-    } finally {
-      if (isCurrent()) setNotesLoaded(true)
+  // Gives the popup its own history entry, called by CountdownPopup on the
+  // user's first tap/key while it's on screen (see there for why not on load).
+  const pushCountdownEntry = useCallback(() => {
+    if (countdownBackRef.current || countdownClosingRef.current) return
+    const onBack = () => {
+      countdownClosingRef.current = true
+      setCountdownOpen(false)
     }
-  }, [selectedDate])
-
-  // Asks only for notes at or after the newest one already on screen, so a
-  // poll costs about the same however many notes the day has — loadNotes
-  // fetches the whole day only when the day or screen changes. A note
-  // deleted from the database meanwhile stays on screen until then.
-  const pollNotes = useCallback(async () => {
-    const newest = notesRef.current.reduce((max, note) => Math.max(max, note.createdAt), -Infinity)
-    // Nothing to build on (an empty day, or the first load failed) — the
-    // whole day is just as cheap or needed anyway.
-    if (newest === -Infinity) return loadNotes()
-
-    const date = selectedDate
-    const { from, to } = dayRange(date)
-    const since = new Date(newest).toISOString()
-    try {
-      const res = await fetch(`/api/notes?${new URLSearchParams({ from, to, since })}`)
-      if (!res.ok) throw new Error('HTTP ' + res.status)
-      const data = await res.json()
-      if (selectedDateRef.current !== date) return
-      // `since` is inclusive, so the newest note already on screen comes
-      // back each time — only add the ones not seen yet.
-      setNotes((current) => {
-        const knownIds = new Set(current.map((note) => note.id))
-        const added = data.filter((note) => !knownIds.has(note.id))
-        return added.length ? [...added, ...current].sort((a, b) => b.createdAt - a.createdAt) : current
-      })
-      setError('')
-    } catch (err) {
-      if (selectedDateRef.current === date) setError('Không tải được note: ' + err.message)
-    }
-  }, [selectedDate, loadNotes])
+    countdownBackRef.current = onBack
+    window.history.pushState({ appNav: true }, '')
+    backStackRef.current.push(onBack)
+  }, [])
 
   // The list now only holds the previously selected day's notes, so clear
   // it and show "Đang tải..." until the new day arrives instead of briefly
@@ -1629,8 +2023,86 @@ export default function App() {
     selectedDateRef.current = date
     setSelectedDate(date)
     setNotes([])
+    setNotesTotal(0)
     setNotesLoaded(false)
   }, [])
+
+  const loadNotes = useCallback(async () => {
+    const date = selectedDate
+    const { from, to } = dayRange(date)
+    // Switched to another day while this was in flight — drop the result
+    // rather than overwrite (or mark loaded) that day's notes with this one's.
+    const isCurrent = () => selectedDateRef.current === date
+    try {
+      const res = await fetch(`/api/notes?${new URLSearchParams({ from, to, limit: NOTES_FETCH_LIMIT })}`)
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      const { notes: data, total } = await res.json()
+      if (!isCurrent()) return
+      const fetchedIds = new Set(data.map((note) => note.id))
+      postedNotesRef.current = postedNotesRef.current.filter((note) => !fetchedIds.has(note.id))
+      const fromMs = Date.parse(from)
+      const toMs = Date.parse(to)
+      const missing = postedNotesRef.current.filter((note) => note.createdAt >= fromMs && note.createdAt < toMs)
+      setNotes(
+        missing.length
+          ? [...missing, ...data].sort((a, b) => b.createdAt - a.createdAt).slice(0, NOTES_FETCH_LIMIT)
+          : data
+      )
+      // Notes this tab just posted aren't in a cached response's total yet.
+      setNotesTotal((total ?? data.length) + missing.length)
+      setError('')
+    } catch (err) {
+      if (isCurrent()) setError('Không tải được note: ' + err.message)
+    } finally {
+      if (isCurrent()) setNotesLoaded(true)
+    }
+  }, [selectedDate])
+
+  // Asks only for notes at or after the newest one already on screen, so a
+  // poll costs about the same however many notes the day has — loadNotes
+  // fetches the day's newest notes and total only when the day or screen
+  // changes. A note deleted from the database meanwhile stays on screen
+  // until then.
+  const pollNotes = useCallback(async () => {
+    // Polls only run while "today" is on screen, so a different today means
+    // midnight passed with the tab open (common on concert nights). Move to
+    // the new day — its notes would never match the old day's range, and the
+    // count would keep saying "Hôm nay" about yesterday.
+    const today = formatDateKey(Date.now())
+    if (today !== selectedDate) return selectDate(today)
+
+    const newest = notesRef.current.reduce((max, note) => Math.max(max, note.createdAt), -Infinity)
+    // Nothing to build on (an empty day, or the first load failed) — the
+    // whole day is just as cheap or needed anyway.
+    if (newest === -Infinity) return loadNotes()
+
+    const date = selectedDate
+    const { from, to } = dayRange(date)
+    const since = new Date(newest).toISOString()
+    try {
+      const res = await fetch(`/api/notes?${new URLSearchParams({ from, to, since, limit: NOTES_FETCH_LIMIT })}`)
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      const { notes: data } = await res.json()
+      if (selectedDateRef.current !== date) return
+      // `since` is inclusive, so the newest note already on screen comes
+      // back each time — only add the ones not seen yet. Worked out here
+      // rather than inside the setNotes updater because the day's total
+      // grows by the same amount (the poll itself sends no total).
+      const knownIds = new Set(notesRef.current.map((note) => note.id))
+      const added = data.filter((note) => !knownIds.has(note.id))
+      if (added.length) {
+        setNotes((current) => {
+          const currentIds = new Set(current.map((note) => note.id))
+          const fresh = added.filter((note) => !currentIds.has(note.id))
+          return [...fresh, ...current].sort((a, b) => b.createdAt - a.createdAt).slice(0, NOTES_FETCH_LIMIT)
+        })
+        setNotesTotal((total) => total + added.length)
+      }
+      setError('')
+    } catch (err) {
+      if (selectedDateRef.current === date) setError('Không tải được note: ' + err.message)
+    }
+  }, [selectedDate, loadNotes, selectDate])
 
   // NoteListView used to own the selected day, so leaving the list (writing
   // a note, opening the confession page) and coming back reset it to today
@@ -1642,13 +2114,32 @@ export default function App() {
   useEffect(() => {
     loadNotes()
     if (page !== 'notes' || view !== 'list') return
+    // A past day can't get new notes, so there's nothing to poll for.
+    if (selectedDate !== formatDateKey(Date.now())) return
     const interval = setInterval(whenActive(pollNotes), POLL_INTERVAL_MS)
     return () => clearInterval(interval)
-  }, [loadNotes, pollNotes, page, view])
+  }, [loadNotes, pollNotes, page, view, selectedDate])
 
   // Clicking a nav item that's already active toggles back to the notes
-  // home screen instead of doing nothing.
+  // home screen instead of doing nothing — except from inside the
+  // confession page (a topic or a reply form), where "Góc tâm sự" goes back
+  // to its topic list: the new design has no back arrow there.
   function handleNavigate(key) {
+    const stack = backStackRef.current
+    const entry = confessionEntryRef.current
+    if (page === 'confession' && key === 'confession' && stack.length > entry + 1) {
+      // stack[entry] opened the confession page and stack[entry + 1] a
+      // topic (its handler returns to the list). Drop everything above the
+      // page's entry, rewind history to match (its single popstate is
+      // skipped) and run the topic's handler here.
+      const backToList = stack[entry + 1]
+      const depth = stack.length - entry - 1
+      backStackRef.current = stack.slice(0, entry + 1)
+      skipPopsRef.current += 1
+      window.history.go(-depth)
+      backToList()
+      return
+    }
     const nextPage = page === key ? 'notes' : key
     if (nextPage === 'notes') {
       // Going home (brand click, or toggling the active nav item off):
@@ -1662,6 +2153,7 @@ export default function App() {
       setView('list')
       return
     }
+    if (nextPage === 'confession') confessionEntryRef.current = stack.length
     pushScreen(() => {
       setPage('notes')
       setView('list')
@@ -1675,33 +2167,45 @@ export default function App() {
 
   return (
     <>
-      <AppHeader activePage={page} onNavigate={handleNavigate} />
-      {page === 'confession' ? (
-        <ConfessionPage onBack={() => window.history.back()} pushScreen={pushScreen} />
-      ) : view === 'create' ? (
-        <NoteCreateView
-          onCancel={() => window.history.back()}
-          onCreated={async (note) => {
-            postedNotesRef.current.push(note)
-            await loadNotes()
-            window.history.back()
-          }}
-        />
-      ) : (
-        <NoteListView
-          notes={notes}
-          error={error}
-          loaded={notesLoaded}
-          readNoteIds={readNoteIds}
-          onNoteRead={markNoteRead}
-          selectedDate={selectedDate}
-          onSelectDate={selectDate}
-          onAddClick={() => {
-            pushScreen(() => setView('list'))
-            setView('create')
-          }}
-        />
+      {/* The welcome fireworks start on load, drawn over the countdown popup
+          while it's open and back under the header once it's closed. Both
+          end with the concert (after Day 4). */}
+      {countdownDays >= -1 && <Fireworks overPopup={countdownOpen} />}
+      {countdownOpen && (
+        <CountdownPopup days={countdownDays} onClose={closeCountdown} onFirstInteraction={pushCountdownEntry} />
       )}
+      {/* Inert while the popup is open, so keyboard users can't Tab to (and
+          open) screens hidden behind it. */}
+      <div className="app-shell" inert={countdownOpen ? '' : undefined}>
+        <AppHeader activePage={page} onNavigate={handleNavigate} />
+        {page === 'confession' ? (
+          <ConfessionPage pushScreen={pushScreen} />
+        ) : view === 'create' ? (
+          <NoteCreateView
+            onCancel={() => window.history.back()}
+            onCreated={async (note) => {
+              postedNotesRef.current.push(note)
+              await loadNotes()
+              window.history.back()
+            }}
+          />
+        ) : (
+          <NoteListView
+            notes={notes}
+            total={notesTotal}
+            error={error}
+            loaded={notesLoaded}
+            readNoteIds={readNoteIds}
+            onNoteRead={markNoteRead}
+            selectedDate={selectedDate}
+            onSelectDate={selectDate}
+            onAddClick={() => {
+              pushScreen(() => setView('list'))
+              setView('create')
+            }}
+          />
+        )}
+      </div>
     </>
   )
 }
