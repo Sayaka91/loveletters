@@ -1015,7 +1015,7 @@ function ReplyItem({ reply }) {
 
 const REPLY_ORDERS = [
   { key: 'desc', label: 'Mới nhất' },
-  { key: 'asc', label: 'Sớm nhất' }
+  { key: 'asc', label: 'Cũ nhất' }
 ]
 
 // "Đọc theo" pill with its dropdown of reply orders. Closes on a pick, a
