@@ -789,7 +789,7 @@ h1 {
   font-family: var(--font-body);
   font-variation-settings: 'opsz' 32;
   font-weight: 600;
-  font-size: 20px;
+  font-size: 14px;
   line-height: 1;
   text-align: center;
   color: #fff;
@@ -1021,7 +1021,7 @@ h1 {
 }
 
 .note-list-author {
-  font-size: 24px;
+  font-size: 18px;
   font-weight: 600;
   line-height: 1;
   text-shadow: 0 0 6px rgba(0, 0, 0, 0.2);
@@ -1222,7 +1222,7 @@ h1 {
   margin: 0;
   font-family: var(--font-title);
   font-weight: 600;
-  font-size: 20px;
+  font-size: 18px;
   line-height: 1.08;
   text-transform: uppercase;
   text-shadow: 0 0 6px rgba(0, 0, 0, 0.2);
